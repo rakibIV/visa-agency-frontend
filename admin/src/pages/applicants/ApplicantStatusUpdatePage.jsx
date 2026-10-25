@@ -48,7 +48,7 @@ export default function ApplicantStatusUpdatePage() {
     queryFn: () => api.get('/applicants/', { 
       params: { 
         page,
-        ordering: '-updated_at',
+        ordering: '-status_updated_at',
         ...(search ? { search } : {}),
         ...(statusFilter ? { status: statusFilter } : {})
       } 
@@ -208,11 +208,11 @@ export default function ApplicantStatusUpdatePage() {
     if (recentlyUpdated[applicant.id]) {
       return { days: 0, label: '0 Days Ago (Just Now)' };
     }
-    const dateStr = applicant.updated_at || applicant.created_at;
+    const dateStr = applicant.status_updated_at || applicant.created_at;
     if (!dateStr) return null;
 
-    const updatedAt = new Date(dateStr);
-    const diffTime = Math.max(0, now - updatedAt.getTime());
+    const statusDate = new Date(dateStr);
+    const diffTime = Math.max(0, now - statusDate.getTime());
     const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
 
     if (diffDays === 0) {

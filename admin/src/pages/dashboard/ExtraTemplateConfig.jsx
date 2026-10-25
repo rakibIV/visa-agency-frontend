@@ -3,8 +3,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { 
   PlusIcon, PencilSquareIcon, TrashIcon, XMarkIcon, 
   ArrowLeftIcon, ChevronUpIcon, ChevronDownIcon, DocumentTextIcon,
-  PhotoIcon, ArrowUpTrayIcon, EyeIcon, SparklesIcon, PrinterIcon
+  PhotoIcon, ArrowUpTrayIcon, EyeIcon, SparklesIcon, PrinterIcon,
+  DocumentDuplicateIcon
 } from '@heroicons/react/24/outline';
+import toast from 'react-hot-toast';
 import api from '../../api/client';
 import { 
   TEMPLATE_VARIABLES_CONFIG, 
@@ -231,6 +233,104 @@ export default function ExtraTemplateConfig() {
       queryClient.invalidateQueries(['agreement-templates']);
     },
   });
+
+  // Duet (Duplicate) state & mutation
+  const [duplicatingId, setDuplicatingId] = useState(null);
+
+  const duplicateMutation = useMutation({
+    mutationFn: (payload) => api.post('/agreement-templates/', payload),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries(['agreement-templates']);
+      const newTitle = res.data?.title || res.data?.name || 'new template';
+      toast.success(`Template duplicated as "${newTitle}"!`);
+    },
+    onError: (err) => {
+      const msg =
+        err.response?.data?.title?.[0] ||
+        err.response?.data?.name?.[0] ||
+        err.response?.data?.detail ||
+        err.message ||
+        'Failed to duplicate template';
+      toast.error(`Duplication failed: ${msg}`);
+    },
+  });
+
+  const handleDuplicateTemplate = (tmpl) => {
+    if (duplicateMutation.isPending) return;
+    setDuplicatingId(tmpl.id);
+
+    // Generate a unique title by incrementing serial or appending (2), (3)…
+    const existingTitles = new Set(
+      (allTemplates || []).map((t) => (t.title || t.name || '').trim().toLowerCase())
+    );
+    const originalTitle = (tmpl.title || tmpl.name || '').trim();
+    let newTitle = '';
+    if (!originalTitle) {
+      let n = 2;
+      newTitle = `New Extra Template (${n})`;
+      while (existingTitles.has(newTitle.toLowerCase())) { n++; newTitle = `New Extra Template (${n})`; }
+    } else {
+      // Try leading-number prefix: "3. Saudi Agreement"
+      const prefixMatch = originalTitle.match(/^(\d+)(\s*[.\-:]\s*|\s+)(.*)$/);
+      if (prefixMatch) {
+        let num = parseInt(prefixMatch[1], 10) + 1;
+        let candidate = `${num}${prefixMatch[2]}${prefixMatch[3]}`;
+        while (existingTitles.has(candidate.toLowerCase())) { num++; candidate = `${num}${prefixMatch[2]}${prefixMatch[3]}`; }
+        newTitle = candidate;
+      } else {
+        // Parenthesised suffix or plain name
+        const parenMatch = originalTitle.match(/^(.*?)(?:\s*\((?:Copy\s*)?(\d+)\))$/i);
+        if (parenMatch) {
+          const base = parenMatch[1].trim();
+          let num = parseInt(parenMatch[2], 10) + 1;
+          let candidate = `${base} (${num})`;
+          while (existingTitles.has(candidate.toLowerCase())) { num++; candidate = `${base} (${num})`; }
+          newTitle = candidate;
+        } else {
+          let num = 2;
+          let candidate = `${originalTitle} (${num})`;
+          while (existingTitles.has(candidate.toLowerCase())) { num++; candidate = `${originalTitle} (${num})`; }
+          newTitle = candidate;
+        }
+      }
+    }
+
+    // Calculate the next available sequence number
+    const maxSeq = (allTemplates || []).reduce((max, t) => Math.max(max, t.sequence || 0), 2);
+    const newSequence = Math.max(3, maxSeq + 1);
+
+    const metaPayload = {
+      is_extra: true,
+      __is_extra: true,
+      details: tmpl.details || '',
+      ...(parseExtraMeta(tmpl) || {}),
+    };
+
+    duplicateMutation.mutate(
+      {
+        title: newTitle,
+        body: JSON.stringify(metaPayload),
+        sequence: newSequence,
+        clauses: (tmpl.clauses || []).map((c, i) => ({
+          clause_number: i + 1,
+          title_en: c.title_en || '',
+          title_ar: c.title_ar || '',
+          title_bn: c.title_bn || '',
+          body_en: c.body_en || '',
+          body_ar: c.body_ar || '',
+          body_bn: c.body_bn || '',
+          visibility_mode: c.visibility_mode || 'ALL',
+          countries: (c.countries || []).map((id) =>
+            typeof id === 'object' ? id?.id : parseInt(id, 10)
+          ).filter(Boolean),
+          is_active: c.is_active !== false,
+        })),
+      },
+      {
+        onSettled: () => setDuplicatingId(null),
+      }
+    );
+  };
 
   function getEmptyClause() {
     return {
@@ -2176,6 +2276,21 @@ export default function ExtraTemplateConfig() {
                         className="flex-1 flex justify-center items-center gap-1.5 px-3 py-2 bg-slate-50 text-slate-700 font-bold rounded-xl hover:bg-slate-100 transition text-xs"
                       >
                         <PencilSquareIcon className="w-4 h-4" /> Edit
+                      </button>
+                      {/* Duet Button - Duplicate this extra template */}
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicateTemplate(tmpl)}
+                        disabled={duplicateMutation.isPending && duplicatingId === tmpl.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200/80 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 shadow-2xs"
+                        title="Duet (Duplicate template with next sequence number)"
+                      >
+                        {duplicateMutation.isPending && duplicatingId === tmpl.id ? (
+                          <div className="w-3.5 h-3.5 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <DocumentDuplicateIcon className="w-3.5 h-3.5 text-purple-600" />
+                        )}
+                        <span>Duet</span>
                       </button>
                       <button
                         onClick={() => {

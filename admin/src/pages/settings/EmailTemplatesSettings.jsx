@@ -160,6 +160,7 @@ export default function EmailTemplatesSettings() {
   const [topLeftLogo, setTopLeftLogo] = useState('');
   const [topCenterLogo, setTopCenterLogo] = useState('');
   const [formError, setFormError] = useState('');
+  const [conflictingTemplate, setConflictingTemplate] = useState(null); // set when status already has a template
 
   const bodyTextareaRef = useRef(null);
 
@@ -301,8 +302,30 @@ export default function EmailTemplatesSettings() {
       closeModal();
     },
     onError: (err) => {
-      const errMsg = err.response?.data?.name?.[0] || err.response?.data?.detail || err.message;
-      setFormError(errMsg);
+      // Detect status-conflict 400 — the backend already has a template for this status
+      const data = err.response?.data;
+      const isStatusConflict =
+        err.response?.status === 400 &&
+        (data?.status || data?.non_field_errors?.some?.((m) => /unique|already exists/i.test(m)) ||
+          data?.detail?.toLowerCase?.().includes('unique') ||
+          data?.detail?.toLowerCase?.().includes('already'));
+
+      if (isStatusConflict && statusId && !editingTemplate) {
+        const existing = statusTemplates.find(
+          (t) => String(t.status?.id ?? t.status) === String(statusId)
+        );
+        setConflictingTemplate(existing || null);
+        const statusName =
+          statuses.find((s) => String(s.id) === String(statusId))?.name || 'this status';
+        setFormError(
+          `A dedicated email template already exists for the "${statusName}" status. Only one status-linked template is permitted per status to ensure consistent automated dispatch. Please edit the existing template instead.`
+        );
+      } else {
+        const errMsg =
+          data?.name?.[0] || data?.detail || err.message || 'An unexpected error occurred.';
+        setConflictingTemplate(null);
+        setFormError(errMsg);
+      }
     },
   });
 
@@ -375,6 +398,7 @@ export default function EmailTemplatesSettings() {
     setShowModal(false);
     setEditingTemplate(null);
     setFormError('');
+    setConflictingTemplate(null);
   };
 
   const handleInsertVariable = (tag) => {
@@ -398,9 +422,27 @@ export default function EmailTemplatesSettings() {
   const handleSubmit = (e) => {
     e.preventDefault();
     setFormError('');
+    setConflictingTemplate(null);
+
     if (!name.trim() || !subject.trim() || !body.trim()) {
       setFormError('Please fill in Template Name, Subject, and Email Body.');
       return;
+    }
+
+    // Client-side duplicate status check — avoid a pointless 400 from the API
+    if (!editingTemplate && statusId && categoryTab !== 'generous' && !isGenerous) {
+      const existing = statusTemplates.find(
+        (t) => String(t.status?.id ?? t.status) === String(statusId)
+      );
+      if (existing) {
+        const statusName =
+          statuses.find((s) => String(s.id) === String(statusId))?.name || 'this status';
+        setConflictingTemplate(existing);
+        setFormError(
+          `A dedicated email template already exists for the "${statusName}" status. Only one status-linked template is permitted per status to ensure consistent automated dispatch. Please edit the existing template instead.`
+        );
+        return;
+      }
     }
 
     saveMutation.mutate({
@@ -864,8 +906,29 @@ export default function EmailTemplatesSettings() {
             {/* Modal Body */}
             <div className="p-6 overflow-y-auto space-y-5 flex-1">
               {formError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-semibold">
-                  {formError}
+                <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl space-y-2">
+                  <div className="flex items-start gap-2.5">
+                    <div className="mt-0.5 shrink-0 w-5 h-5 rounded-full bg-amber-400 flex items-center justify-center">
+                      <span className="text-white text-[11px] font-black">!</span>
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-xs font-bold text-amber-900 leading-relaxed">
+                        {formError}
+                      </p>
+                      {conflictingTemplate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openEditModal(conflictingTemplate);
+                          }}
+                          className="mt-2.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition shadow-sm cursor-pointer"
+                        >
+                          <PencilSquareIcon className="w-3.5 h-3.5" />
+                          Edit Existing Template — "{conflictingTemplate.name}"
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -954,16 +1017,35 @@ export default function EmailTemplatesSettings() {
                         </label>
                         <select
                           value={statusId}
-                          onChange={e => setStatusId(e.target.value)}
+                          onChange={e => { setStatusId(e.target.value); setFormError(''); setConflictingTemplate(null); }}
                           className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-xs font-medium bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                         >
                           <option value="">— None (Manual / General Template) —</option>
-                          {statuses.map(s => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
+                          {statuses.map(s => {
+                            const alreadyUsed = !editingTemplate && statusTemplates.some(
+                              (t) => String(t.status?.id ?? t.status) === String(s.id)
+                            );
+                            return (
+                              <option key={s.id} value={s.id}>
+                                {alreadyUsed ? `⚠ ${s.name} (template exists)` : s.name}
+                              </option>
+                            );
+                          })}
                         </select>
+                        {/* Inline warning when a used status is selected */}
+                        {(() => {
+                          if (editingTemplate || !statusId) return null;
+                          const used = statusTemplates.find(
+                            (t) => String(t.status?.id ?? t.status) === String(statusId)
+                          );
+                          if (!used) return null;
+                          return (
+                            <p className="mt-1.5 text-[11px] font-semibold text-amber-700 flex items-center gap-1">
+                              <span>⚠</span>
+                              <span>This status already has a template. Selecting it will block saving — use <strong>Edit</strong> on the existing one instead.</span>
+                            </p>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>

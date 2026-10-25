@@ -820,39 +820,39 @@ export default function AgreementPrintView({
                                     </p>
                                   )}
                                 </div>
-                                <div className="text-right text-[10px] font-mono text-slate-600 space-y-0.5">
-                                  <p className="flex items-center justify-end gap-1">
-                                    <span>Reference No:</span>
+                                <div className="text-right text-[10px] font-mono text-slate-600 space-y-1">
+                                  <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                                    <span className="shrink-0 text-slate-500">Ref No:</span>
                                     {isEditable && onRefNoChange ? (
                                       <input
                                         type="text"
                                         value={displayRefNo}
                                         onChange={(e) => onRefNoChange(e.target.value)}
                                         placeholder="Optional"
-                                        className="font-bold text-slate-900 text-right bg-transparent border-b border-dashed border-slate-300 hover:border-blue-400 focus:border-blue-600 focus:bg-blue-50/40 focus:outline-none px-1 py-0 rounded transition print:border-none print:p-0 print:bg-transparent min-w-[80px]"
+                                        className="font-bold text-slate-900 text-right bg-transparent border-b border-dashed border-slate-400 hover:border-blue-400 focus:border-blue-600 focus:bg-blue-50/40 focus:outline-none px-1 py-0 rounded transition print:border-none print:p-0 print:bg-transparent w-24 min-w-0"
                                         title="Click to edit Reference No (static, leave empty for blank)"
                                       />
                                     ) : (
-                                      <span className="font-bold text-slate-900">{displayRefNo}</span>
+                                      <span className="font-bold text-slate-900">{displayRefNo || '—'}</span>
                                     )}
-                                  </p>
-                                  <p className="flex items-center justify-end gap-1">
-                                    <span>Date:</span>
+                                  </div>
+                                  <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                                    <span className="shrink-0 text-slate-500">Date:</span>
                                     {isEditable && onDateChange ? (
                                       <input
                                         type="text"
                                         value={customDate !== undefined && customDate !== null ? customDate : ''}
                                         onChange={(e) => onDateChange(e.target.value)}
                                         placeholder={defaultDate}
-                                        className="font-mono text-slate-700 text-right bg-transparent border-b border-dashed border-slate-300 hover:border-blue-400 focus:border-blue-600 focus:bg-blue-50/40 focus:outline-none px-1 py-0 rounded transition print:border-none print:p-0 print:bg-transparent min-w-[85px]"
+                                        className="font-mono text-slate-700 text-right bg-transparent border-b border-dashed border-slate-400 hover:border-blue-400 focus:border-blue-600 focus:bg-blue-50/40 focus:outline-none px-1 py-0 rounded transition print:border-none print:p-0 print:bg-transparent w-24 min-w-0"
                                         title="Click to edit Date (defaults to current date if left empty)"
                                       />
                                     ) : (
-                                      <span>{displayDate}</span>
+                                      <span className="font-bold text-slate-700">{displayDate}</span>
                                     )}
-                                  </p>
+                                  </div>
                                   {totalPages > 1 && (
-                                    <p className="font-bold text-slate-700">Page {pageIdx + 1} of {totalPages}</p>
+                                    <div className="font-bold text-slate-700 text-right">Page {pageIdx + 1} of {totalPages}</div>
                                   )}
                                 </div>
                               </div>
