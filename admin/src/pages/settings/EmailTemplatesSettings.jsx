@@ -549,6 +549,21 @@ export default function EmailTemplatesSettings() {
       `;
     }
 
+    // General / Manual Template (no linked status): Clean card without colored/flag header
+    const isStatusLinked = Boolean(statusId || editingTemplate?.status || categoryTab === 'status');
+    if (!isStatusLinked) {
+      return `
+        <div style="font-family: 'Inter', system-ui, -apple-system, sans-serif; background-color: #f8fafc; padding: 24px; border-radius: 14px;">
+          <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.04); padding: 32px 30px;">
+            <div style="font-size: 14.5px; line-height: 1.7; color: #334155;">
+              ${formattedChunks.join('')}
+              ${signatureHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     return `
       <div style="font-family: 'Inter', system-ui, sans-serif; background-color: #f8fafc; padding: 20px; border-radius: 12px;">
         <div style="max-width: 550px; margin: 0 auto; background: #ffffff; border-radius: 14px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 14px rgba(0,0,0,0.05);">

@@ -238,96 +238,100 @@ export function splitClauseForPagination(clause, targetRatio = 0.5) {
 }
 
 /**
- * Master-Class Dynamic Agreement Pagination Engine.
- * 
- * Accurately models the physical CSS rendering engine for 8.5in × 11in Letter documents.
- * Guarantees zero text clipping while maximizing natural paper real-estate utilization.
- * Can split long clauses across pages at justified paragraph/sentence boundaries when needed.
- * Content only rolls over to subsequent pages when physically necessary, eliminating
- * artificial whitespace voids and premature page splits.
+ * Master-Class Dynamic Agreement Pagination Engine (ISO A4 Standard: 210mm × 297mm).
+ *
+ * Accurately models the physical CSS rendering engine for 210mm × 297mm A4 documents
+ * (794px × 1123px at 96dpi) with industrial-standard legal typography and margins.
+ * Maximizes text density per page while guaranteeing zero text clipping.
+ * Splits long clauses cleanly at paragraph/sentence boundaries when meaningful space remains.
  */
-export function paginateLetterClauses(clauses, {
+export function paginateA4Clauses(clauses, {
   showBengali = false,
   hasTopLogos = false,
   detailsText = '',
   hasBottomSection = true,
+  firstPageHeaderHeight = null,
+  extraFirstPageHeaderHeight = 0,
+  continuedHeaderHeight = 40,
+  perPageFooterHeight = 0,
+  bottomSectionHeight = 110,
 } = {}) {
   if (!clauses || !Array.isArray(clauses) || clauses.length === 0) {
     return [[]];
   }
 
-  // Visual line counter: models CSS line-wrapping in standard 704px text column
+  // Visual line counter: models CSS line-wrapping in 704px A4 text column (794px - 56px margins - 34px badge/gap)
   const countVisualLines = (text, charsPerLine) => {
     if (!text || typeof text !== 'string') return 0;
     const lines = text.split('\n');
     return lines.reduce((acc, line) => {
       const trimmed = line.trim();
-      if (!trimmed) return acc + 1; // paragraph break
+      if (!trimmed) return acc + 0.6; // compact paragraph break
       return acc + Math.max(1, Math.ceil(trimmed.length / charsPerLine));
     }, 0);
   };
 
-  // Realistic height estimation (px) matching rendered DOM elements
+  // Realistic height estimation (px) matching rendered industrial-standard legal DOM elements
   const estimateClauseHeight = (clause) => {
-    let h = 16; // badge container and vertical align
+    let h = 10; // container padding & vertical align
 
-    // Title row (14px serif font, pb-1 mb-1 border-b)
+    // Title row (12.5px serif font, pb-0.5 mb-0.5 border-b)
     if (clause.title_en || clause.title_ar || clause.title_bn) {
       const combinedTitle = `${clause.title_en || ''} ${clause.title_ar || ''} ${showBengali ? clause.title_bn || '' : ''}`.trim();
-      // In 704px width, titles under 70 chars fit on 1 line (~26px), longer wraps to 2 lines (~44px)
-      h += combinedTitle.length > 70 ? 44 : 26;
+      h += combinedTitle.length > 76 ? 38 : 22;
     }
 
-    // English body (text-xs / 12px serif, leading-relaxed: ~18px per line, ~88 chars per line in 704px container)
+    // English body (11.5px serif, leading-[1.48]: ~17px per line, ~95 chars per line in 704px column)
     const enText = (clause.body_en || '').trim();
     if (enText) {
-      const enLines = countVisualLines(enText, 88);
-      h += enLines * 18 + 4;
+      const enLines = countVisualLines(enText, 95);
+      h += enLines * 17 + 3;
     }
 
-    // Arabic and Bengali body
+    // Arabic and Bengali body (10.5px sans, leading-[1.52])
     const arText = (clause.body_ar || '').trim();
     const bnText = showBengali ? (clause.body_bn || '').trim() : '';
 
     if (arText && bnText) {
-      // 2 columns (~335px each): ~38 chars per line, ~23px line height for Bengali/Arabic
-      const arLines = countVisualLines(arText, 38);
-      const bnLines = countVisualLines(bnText, 38);
-      h += Math.max(arLines, bnLines) * 23 + 6;
+      // 2 columns (~342px each): ~42 chars per line, ~20px line height for Bengali/Arabic
+      const arLines = countVisualLines(arText, 42);
+      const bnLines = countVisualLines(bnText, 42);
+      h += Math.max(arLines, bnLines) * 20 + 4;
     } else if (arText) {
-      // Single full-width column (~704px): ~78 chars per line, ~22px per line
-      const arLines = countVisualLines(arText, 78);
-      h += arLines * 22 + 4;
+      // Single full-width column (~704px): ~84 chars per line, ~19px per line
+      const arLines = countVisualLines(arText, 84);
+      h += arLines * 19 + 3;
     } else if (bnText) {
-      const bnLines = countVisualLines(bnText, 78);
-      h += bnLines * 23 + 4;
+      const bnLines = countVisualLines(bnText, 84);
+      h += bnLines * 20 + 3;
     }
 
-    h += 12; // inter-clause margin (mb-2.5 / space-y-2)
-    return Math.max(48, Math.ceil(h));
+    h += 8; // inter-clause margin (mb-2)
+    return Math.max(40, Math.ceil(h));
   };
 
   const clauseHeights = clauses.map(estimateClauseHeight);
 
-  // Height budget:
-  // Total physical height: 11in = 1056px.
-  // Page padding: pt-8 (32px) + pb-10 (40px) = 72px.
-  // Total inner sheet space: 1056 - 72 = 984px.
-  // We use USABLE_PAGE_CAPACITY = 915px (leaves a dependable 69px buffer above the bottom padding).
-  const USABLE_PAGE_CAPACITY = 915;
+  // ISO A4 Height Budget (at 96dpi):
+  // Total physical height: 297mm = 1123px.
+  // Page padding: pt-6 (24px) + pb-14 (56px including 40px footer bar) = 80px.
+  // Total inner sheet space: 1123 - 80 = 1043px.
+  // USABLE_PAGE_CAPACITY = 1005px (leaves a reliable 38px anti-clipping buffer while maximizing text per page).
+  const USABLE_PAGE_CAPACITY = 1005;
 
-  const descLines = countVisualLines(detailsText, 80);
-  const page1HeaderHeight = (hasTopLogos ? 68 : 0) + 54 + (descLines * 16); // ~80px to ~155px
-  const continuedHeaderHeight = 44; // Continuation header on page 2+ (~44px)
-  const signatureFooterHeight = hasBottomSection ? 130 : 0; // Bottom logo & applicant signature (~130px)
+  const descLines = countVisualLines(detailsText, 88);
+  const computedPage1Header = firstPageHeaderHeight !== null
+    ? firstPageHeaderHeight + extraFirstPageHeaderHeight
+    : (hasTopLogos ? 64 : 0) + 52 + (descLines * 15) + extraFirstPageHeaderHeight;
+  const lastPageBottomReserve = perPageFooterHeight > 0 ? perPageFooterHeight : (hasBottomSection ? bottomSectionHeight : 0);
 
-  // Step 1: Check if all clauses fit on 1 single page!
+  // Step 1: Check if all clauses fit on 1 single A4 page
   const totalClausesHeight = clauseHeights.reduce((acc, v) => acc + v, 0);
-  if (totalClausesHeight + page1HeaderHeight + signatureFooterHeight <= USABLE_PAGE_CAPACITY) {
+  if (totalClausesHeight + computedPage1Header + lastPageBottomReserve <= USABLE_PAGE_CAPACITY) {
     return [clauses];
   }
 
-  // Step 2: Multi-page optimal packing with clause splitting if needed
+  // Step 2: Multi-page optimal packing with clean sentence/paragraph boundary splitting
   const pages = [];
   let currentPageClauses = [];
   let currentHeight = 0;
@@ -337,19 +341,21 @@ export function paginateLetterClauses(clauses, {
     const clause = clauses[i];
     const cH = clauseHeights[i];
     const isFirstPage = pageIdx === 0;
-    const headerH = isFirstPage ? page1HeaderHeight : continuedHeaderHeight;
+    const headerH = isFirstPage ? computedPage1Header : continuedHeaderHeight;
 
     const remainingCount = clauses.length - i - 1;
     const isFinalItem = remainingCount === 0;
-    const reservedFooter = isFinalItem ? signatureFooterHeight : 0;
+    const reservedFooter = perPageFooterHeight > 0
+      ? perPageFooterHeight
+      : (isFinalItem ? lastPageBottomReserve : 0);
     const maxBudget = USABLE_PAGE_CAPACITY - headerH - reservedFooter;
 
     if (currentPageClauses.length > 0 && (currentHeight + cH > maxBudget)) {
       const spaceLeft = maxBudget - currentHeight;
 
-      // If there is meaningful space left on the page (>= 140px) and the clause can split:
-      if (spaceLeft >= 140 && cH > spaceLeft) {
-        const ratio = Math.min(0.65, Math.max(0.35, (spaceLeft - 30) / cH));
+      // If meaningful space remains on the A4 page (>= 110px) and the clause can split cleanly:
+      if (spaceLeft >= 110 && cH > spaceLeft) {
+        const ratio = Math.min(0.82, Math.max(0.25, (spaceLeft - 24) / cH));
         const [part1, part2, canSplit] = splitClauseForPagination(clause, ratio);
 
         if (canSplit) {
@@ -365,7 +371,7 @@ export function paginateLetterClauses(clauses, {
         }
       }
 
-      // Current page is full — commit it and start next page
+      // Current page is optimally full — commit it and start next A4 page
       pages.push(currentPageClauses);
       currentPageClauses = [clause];
       currentHeight = cH;
@@ -378,9 +384,9 @@ export function paginateLetterClauses(clauses, {
 
   if (currentPageClauses.length > 0) {
     const isFirstPage = pages.length === 0;
-    const headerH = isFirstPage ? page1HeaderHeight : continuedHeaderHeight;
-    // Check if the final page has enough room for the signature block
-    if (hasBottomSection && (currentHeight + headerH + signatureFooterHeight > USABLE_PAGE_CAPACITY) && currentPageClauses.length > 1) {
+    const headerH = isFirstPage ? computedPage1Header : continuedHeaderHeight;
+    // Ensure final page has room for the signature/bottom block
+    if (lastPageBottomReserve > 0 && (currentHeight + headerH + lastPageBottomReserve > USABLE_PAGE_CAPACITY) && currentPageClauses.length > 1) {
       const lastClause = currentPageClauses.pop();
       pages.push(currentPageClauses);
       pages.push([lastClause]);
@@ -391,4 +397,7 @@ export function paginateLetterClauses(clauses, {
 
   return pages.length > 0 ? pages : [[]];
 }
+
+// Backwards-compatible export alias
+export const paginateLetterClauses = paginateA4Clauses;
 

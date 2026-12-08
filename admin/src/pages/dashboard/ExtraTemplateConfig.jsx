@@ -768,7 +768,7 @@ export default function ExtraTemplateConfig() {
     return 'max-h-12 max-w-[140px]'; // medium
   };
 
-  // Reusable Single Paper Sheet Renderer (8.5in × 11in)
+  // Reusable Single Paper Sheet Renderer (ISO A4: 210mm × 297mm)
   const renderSingleLetterPaper = ({
     pageClauses,
     pageIdx,
@@ -792,7 +792,7 @@ export default function ExtraTemplateConfig() {
     return (
       <div
         key={`letter-paper-p${pageIdx}`}
-        className="extra-tmpl-preview-page w-[8.5in] min-w-[8.5in] max-w-[8.5in] min-h-[11in] bg-white shadow-[0_0_25px_rgba(0,0,0,0.22)] flex flex-col justify-between pt-8 pb-10 px-8 box-border relative shrink-0 text-slate-800 mx-auto select-none print:shadow-none print:m-0"
+        className="extra-tmpl-preview-page w-[210mm] min-w-[210mm] max-w-[210mm] min-h-[297mm] bg-white shadow-[0_0_25px_rgba(0,0,0,0.22)] flex flex-col justify-between pt-6 pb-10 px-7 box-border relative shrink-0 text-slate-800 mx-auto select-none print:shadow-none print:m-0"
       >
         {/* Watermark: Rendered centrally on every page */}
         {watermark && (

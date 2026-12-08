@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../../api/client';
 import topIllustration from '../../assets/top-illustration.png';
 import companyLogo from '../../assets/logo.png';
-import { getApplicantVariablesMap, interpolateTemplateVariables, paginateLetterClauses } from '../../utils/templateVariables';
+import { getApplicantVariablesMap, interpolateTemplateVariables, paginateA4Clauses } from '../../utils/templateVariables';
 
 export default function AgreementPrintView({
   applicant,
@@ -218,43 +218,54 @@ export default function AgreementPrintView({
   };
 
   const template1Clauses = getVisibleClauses(template1);
-  // Safe pagination chunking for Template 1 to prevent text clipping
-  const template1Part1 = template1Clauses.filter(c => showBengali ? c.clause_number <= 3 : c.clause_number <= 5);
-  const template1Part2 = template1Clauses.filter(c => showBengali ? (c.clause_number > 3 && c.clause_number <= 7) : (c.clause_number > 5 && c.clause_number <= 10));
-  const template1Part3 = template1Clauses.filter(c => showBengali ? c.clause_number > 7 : c.clause_number > 10);
+  const template1Pages = paginateA4Clauses(template1Clauses, {
+    showBengali,
+    firstPageHeaderHeight: 192, // DocumentHeader (~132px) + 2nd Installment summary bar (~60px)
+    continuedHeaderHeight: 42,
+    perPageFooterHeight: 64, // Compact SignatureBlock on each page
+    hasBottomSection: false,
+  });
 
   const template2Clauses = getVisibleClauses(template2);
 
-  // Common Header for Legal Documents
-  const DocumentHeader = ({ title, subtitle, showReceiptDetails = false }) => (
-    <div className="flex flex-col border-b-2 border-slate-800 pb-4 mb-6 relative">
-      {/* Illustration removed here — now rendered at page level in PageContainer */}
+  // Resolve actual Application ID & Receipt No cleanly
+  const displayApplicationNo =
+    applicant?.application_id ||
+    applicant?.application_number ||
+    (applicant?.id ? `APP-${String(applicant.id).slice(0, 8)}` : '—');
 
-      <div className="flex items-center gap-4 relative z-20">
-        <img src={companyInfo?.company_logo || companyLogo} alt="Logo" className="w-20 h-20 object-contain drop-shadow-md" />
+  const displayReceiptNo =
+    applicant?.payments?.[0]?.receipt_number ||
+    (applicant?.id ? `RCPT-${String(applicant.id).slice(0, 8)}` : '—');
+
+  // Common Header for Legal Documents (compact industrial A4 proportions)
+  const DocumentHeader = ({ title, subtitle, showReceiptDetails = false }) => (
+    <div className="flex flex-col border-b-2 border-slate-800 pb-2.5 mb-3.5 relative">
+      <div className="flex items-center gap-3.5 relative z-20">
+        <img src={companyInfo?.company_logo || companyLogo} alt="Logo" className="w-16 h-16 object-contain drop-shadow-sm" />
         <div>
-          <h1 className="text-2xl font-extrabold tracking-widest text-slate-900 uppercase font-serif leading-none">
+          <h1 className="text-xl font-extrabold tracking-widest text-slate-900 uppercase font-serif leading-none">
             {companyInfo?.company_name || 'Al Raiyan Group'}
           </h1>
-          <p className="text-[10px] text-slate-600 font-bold tracking-widest mt-0.5 uppercase">
+          <p className="text-[9.5px] text-slate-600 font-bold tracking-widest mt-0.5 uppercase">
             Global Visa Services
           </p>
-          <p className="text-[9px] text-orange-600 font-bold tracking-widest uppercase">
+          <p className="text-[8.5px] text-orange-600 font-bold tracking-widest uppercase">
             Trust • Process • Success
           </p>
         </div>
       </div>
 
-      <div className="w-full flex justify-between items-end mt-6">
+      <div className="w-full flex justify-between items-end mt-3.5">
         <div>
-          <h2 className="text-lg font-bold uppercase tracking-widest text-slate-800">{title}</h2>
-          {subtitle && <p className="text-[10px] text-slate-500 font-medium tracking-wide mt-1 whitespace-pre-line break-words">{parseClauseText(subtitle)}</p>}
+          <h2 className="text-base font-bold uppercase tracking-widest text-slate-800 leading-tight">{title}</h2>
+          {subtitle && <p className="text-[9.5px] text-slate-500 font-medium tracking-wide mt-0.5 whitespace-pre-line break-words">{parseClauseText(subtitle)}</p>}
         </div>
-        <div className="text-right text-[10px] font-mono text-slate-600 space-y-0.5 relative z-20">
+        <div className="text-right text-[10px] font-mono text-slate-600 space-y-0.5 relative z-20 shrink-0">
           {showReceiptDetails && (
-            <p>Receipt No: <span className="font-bold text-slate-900">RCPT-{applicant?.id?.slice(0, 8)}</span></p>
+            <p>Receipt No: <span className="font-bold text-slate-900">{displayReceiptNo}</span></p>
           )}
-          <p>Application No: <span className="font-bold text-slate-900">{applicant?.application_number || `APP-${applicant?.id?.slice(0, 8)}`}</span></p>
+          <p>Application No: <span className="font-bold text-slate-900">{displayApplicationNo}</span></p>
           <p>Date: {new Date().toLocaleDateString('en-GB')}</p>
         </div>
       </div>
@@ -275,9 +286,9 @@ export default function AgreementPrintView({
     const hasContinuation = Boolean(clause.has_continuation);
 
     return (
-      <div className="mb-2.5 flex gap-3.5 break-inside-avoid">
-        <div className="w-6 shrink-0 flex justify-center pt-0.5">
-          <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border ${
+      <div className="mb-2 flex gap-2.5 break-inside-avoid">
+        <div className="w-5 shrink-0 flex justify-center pt-0.5">
+          <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[9.5px] font-bold border ${
             isContinuation 
               ? 'bg-amber-50 text-amber-700 border-amber-300' 
               : 'bg-slate-100 text-slate-700 border-slate-300'
@@ -285,38 +296,38 @@ export default function AgreementPrintView({
             {clause.clause_number}
           </div>
         </div>
-        <div className="flex-1 space-y-1 min-w-0">
+        <div className="flex-1 space-y-0.5 min-w-0">
           {clause.title_en && (
             <div className="flex justify-between items-end border-b border-slate-100 pb-0.5 mb-0.5">
-              <h4 className="font-bold text-slate-800 text-sm uppercase tracking-wide font-serif flex items-center gap-2">
+              <h4 className="font-bold text-slate-800 text-[12.5px] uppercase tracking-wide font-serif flex items-center gap-2 leading-tight">
                 <span>{parseClauseText(clause.title_en)}</span>
                 {isContinuation && (
-                  <span className="text-[10px] font-sans font-medium text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 lowercase">
+                  <span className="text-[9.5px] font-sans font-medium text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 lowercase">
                     (continued)
                   </span>
                 )}
               </h4>
-              <h4 className="font-bold text-slate-700 text-[11px]">
+              <h4 className="font-bold text-slate-700 text-[10.5px] leading-tight">
                 {parseClauseText(clause.title_ar)}{showBengali ? ` | ${parseClauseText(clause.title_bn)}` : ''}
               </h4>
             </div>
           )}
-          <div className="grid grid-cols-1 gap-1.5">
+          <div className="grid grid-cols-1 gap-1">
             {clause.body_en && (
               <p
-                className="text-slate-700 text-xs leading-relaxed font-serif text-justify whitespace-pre-line break-words"
+                className="text-slate-700 text-[11.5px] leading-[1.48] font-serif text-justify whitespace-pre-line break-words"
                 style={{ textJustify: 'inter-word' }}
               >
                 {parseClauseText(clause.body_en)}
                 {hasContinuation && (
-                  <span className="text-slate-400 font-sans text-[10px] italic ml-1">... [Continues on next page]</span>
+                  <span className="text-slate-400 font-sans text-[9.5px] italic ml-1">... [Continues on next page]</span>
                 )}
               </p>
             )}
-            <div className={showBengali ? 'grid grid-cols-2 gap-5 pt-0.5' : 'pt-0.5'}>
+            <div className={showBengali ? 'grid grid-cols-2 gap-4 pt-0.5' : 'pt-0.5'}>
               {showBengali && clause.body_bn && (
                 <p
-                  className="text-slate-600 text-[11px] leading-[1.65] font-sans text-justify whitespace-pre-line break-words"
+                  className="text-slate-600 text-[10.5px] leading-[1.52] font-sans text-justify whitespace-pre-line break-words"
                   style={{ textJustify: 'inter-word' }}
                 >
                   {parseClauseText(clause.body_bn)}
@@ -324,7 +335,7 @@ export default function AgreementPrintView({
               )}
               {clause.body_ar && (
                 <p
-                  className={`text-slate-800 text-[11px] leading-[1.65] font-sans text-justify whitespace-pre-line break-words ${showBengali ? '' : 'w-full'}`}
+                  className={`text-slate-800 text-[10.5px] leading-[1.52] font-sans text-justify whitespace-pre-line break-words ${showBengali ? '' : 'w-full'}`}
                   dir="rtl"
                   style={{ textJustify: 'inter-word' }}
                 >
@@ -339,38 +350,38 @@ export default function AgreementPrintView({
   };
 
   const SignatureBlock = ({ showThumb = false, showSeal = false }) => (
-    <div className={`grid ${showThumb || showSeal ? 'grid-cols-4' : 'grid-cols-3'} gap-6 pt-4 text-center text-[10px] font-semibold text-slate-600 break-inside-avoid relative z-20`}>
+    <div className={`grid ${showThumb || showSeal ? 'grid-cols-4' : 'grid-cols-3'} gap-5 pt-2.5 text-center text-[9.5px] font-semibold text-slate-600 break-inside-avoid relative z-20`}>
       <div className="flex flex-col items-center">
-        <div className="w-full border-t border-slate-400 pt-2">
+        <div className="w-full border-t border-slate-400 pt-1.5">
           <p className="uppercase tracking-wider">Applicant's Signature</p>
-          <p className="text-[8px] text-slate-400 mt-1">Date: ___ / ___ / ______</p>
+          <p className="text-[8px] text-slate-400 mt-0.5">Date: ___ / ___ / ______</p>
         </div>
       </div>
 
       {showThumb ? (
         <div className="flex flex-col items-center">
-          <div className="w-full border-t border-slate-400 pt-2">
+          <div className="w-full border-t border-slate-400 pt-1.5">
             <p className="uppercase tracking-wider">Applicant's Left Thumb Impression</p>
-            <p className="text-[8px] text-slate-400 mt-1">Date: ___ / ___ / ______</p>
+            <p className="text-[8px] text-slate-400 mt-0.5">Date: ___ / ___ / ______</p>
           </div>
         </div>
       ) : (
         <div className="flex flex-col items-center">
-          <div className="w-full border-t border-slate-400 pt-2 opacity-0">Spacer</div>
+          <div className="w-full border-t border-slate-400 pt-1.5 opacity-0">Spacer</div>
         </div>
       )}
 
       <div className="flex flex-col items-center">
-        <div className="w-full border-t border-slate-400 pt-2">
+        <div className="w-full border-t border-slate-400 pt-1.5">
           <p className="uppercase tracking-wider">Authorized Company Representative</p>
-          <p className="text-[8px] text-slate-400 mt-1">Date: ___ / ___ / ______</p>
-          <p className="text-[9px] text-slate-800 mt-1 font-serif italic">{applicant?.assigned_staff_name || ''}</p>
+          <p className="text-[8px] text-slate-400 mt-0.5">Date: ___ / ___ / ______</p>
+          <p className="text-[8.5px] text-slate-800 mt-0.5 font-serif italic">{applicant?.assigned_staff_name || ''}</p>
         </div>
       </div>
 
       {showSeal && (
         <div className="flex flex-col items-center justify-end">
-          <p className="uppercase tracking-wider mt-4">Company Seal</p>
+          <p className="uppercase tracking-wider mt-3">Company Seal</p>
         </div>
       )}
     </div>
@@ -378,7 +389,7 @@ export default function AgreementPrintView({
 
 
   const DocumentFooter = () => (
-    <div className="print-footer absolute bottom-0 left-0 right-0 h-12 bg-blue-900 text-white flex items-center justify-between px-8 text-[9px] font-medium z-30 w-full rounded-b-lg print:rounded-none">
+    <div className="print-footer absolute bottom-0 left-0 right-0 h-10 bg-blue-900 text-white flex items-center justify-between px-7 text-[9px] font-medium z-30 w-full rounded-b-lg print:rounded-none">
       <div className="flex items-center gap-2">
         <span>📍</span> Head Office - {companyInfo?.address || 'Kingdom of Saudi Arabia (KSA)'}
       </div>
@@ -389,12 +400,12 @@ export default function AgreementPrintView({
     </div>
   );
 
-  // Letter Page Container styling wrapper
+  // ISO A4 Page Container styling wrapper (210mm × 297mm)
   const PageContainer = ({ children }) => (
     <div className="w-full overflow-x-auto bg-slate-100 print:bg-transparent print:overflow-visible flex sm:justify-center">
-      <div className="print-page w-[8.5in] min-w-[8.5in] max-w-[8.5in] min-h-[11in] print:w-[8.5in] print:min-h-[11in] mx-auto bg-white mb-8 shadow-[0_0_20px_rgba(0,0,0,0.15)] print:shadow-none print:m-0 flex flex-col justify-between pt-8 pb-16 px-8 box-border relative shrink-0">
+      <div className="print-page w-[210mm] min-w-[210mm] max-w-[210mm] min-h-[297mm] print:w-[210mm] print:min-h-[297mm] mx-auto bg-white mb-8 shadow-[0_0_20px_rgba(0,0,0,0.15)] print:shadow-none print:m-0 flex flex-col justify-between pt-6 pb-14 px-7 box-border relative shrink-0">
         {/* Company Logo PNG Watermark (Layered at z-30 with mix-blend-multiply) */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] flex items-center justify-center opacity-15 mix-blend-multiply pointer-events-none z-30">
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[360px] h-[360px] flex items-center justify-center opacity-10 mix-blend-multiply pointer-events-none z-30">
           <img
             src={watermarkLogoUrl}
             alt="Watermark Logo"
@@ -405,7 +416,7 @@ export default function AgreementPrintView({
         <img
           src={topIllustration}
           alt=""
-          className="absolute top-0 right-0 w-52 opacity-90 pointer-events-none z-10"
+          className="absolute top-0 right-0 w-44 opacity-80 pointer-events-none z-10"
         />
         {/* Content */}
         <div className="page-inner relative z-10 flex-1 flex flex-col justify-between h-full w-full">
@@ -420,22 +431,22 @@ export default function AgreementPrintView({
     <>
       <style>{`
         @media print {
-          @page { size: letter portrait; margin: 0 !important; }
+          @page { size: A4 portrait; margin: 0 !important; }
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
           html { font-size: 13.6px !important; }
-          html, body { width: 100% !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
+          html, body { width: 210mm !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
           body > *:not(.print-portal) { display: none !important; }
-          .print-portal { display: block !important; position: static !important; width: 100%; height: auto !important; overflow: visible !important; }
+          .print-portal { display: block !important; position: static !important; width: 210mm !important; height: auto !important; overflow: visible !important; }
           .print-page {
-            width: 8.5in !important;
-            min-height: 11in !important;
+            width: 210mm !important;
+            min-height: 297mm !important;
             box-sizing: border-box !important;
             page-break-after: always !important;
             break-after: page !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
             margin: 0 auto !important;
-            padding: 32px 32px 40px 32px !important;
+            padding: 24px 28px 52px 28px !important;
             background: white !important;
           }
           .print-page:last-child {
@@ -552,75 +563,63 @@ export default function AgreementPrintView({
         )}
 
         {/* ========================================================== */}
-        {/* PAGE 2: TEMPLATE 1 (Clauses 1-6) */}
+        {/* TEMPLATE 1: DYNAMIC A4 CLAUSE PAGES (MAXIMIZED TEXT DENSITY) */}
         {/* ========================================================== */}
-        {showTemplate1Part1 && (
-          <PageContainer>
-            <div className="flex-1 w-full relative z-20">
-              <DocumentHeader
-                title="Payment Details & Agreement"
-                showReceiptDetails={true}
-              />
+        {(showTemplate1Part1 || showTemplate1Part2) && template1Pages.map((pageClauses, pIdx) => {
+          const isFirst = pIdx === 0;
+          if (isFirst && !showTemplate1Part1) return null;
+          if (!isFirst && !showTemplate1Part2) return null;
 
-              <div className="bg-slate-50 border border-slate-200 rounded p-4 flex justify-between items-center mb-6">
-                <div className="text-xs uppercase font-bold text-slate-500 tracking-wider">2nd Installment Amount</div>
-                <div className="text-xl font-black text-slate-900">{formatTotalPaid(applicant?.payments)}</div>
-              </div>
+          return (
+            <PageContainer key={`tmpl1-p${pIdx}`}>
+              <div className="flex-1 w-full relative z-20">
+                {isFirst ? (
+                  <>
+                    <DocumentHeader
+                      title="Payment Details & Agreement"
+                      showReceiptDetails={true}
+                    />
+                    <div className="bg-slate-50 border border-slate-200 rounded px-4 py-2.5 flex justify-between items-center mb-3.5">
+                      <div className="text-xs uppercase font-bold text-slate-500 tracking-wider">2nd Installment Amount</div>
+                      <div className="text-lg font-black text-slate-900">{formatTotalPaid(applicant?.payments)}</div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between border-b border-slate-300 pb-2 mb-3">
+                    <div>
+                      <h3 className="text-sm font-bold uppercase tracking-widest text-slate-800 font-serif">
+                        Agreement Terms <span className="text-xs font-normal text-slate-500">(Continued)</span>
+                      </h3>
+                    </div>
+                    <div className="text-right text-[10px] font-mono text-slate-600 flex items-center gap-3">
+                      <span>App No: <strong className="text-slate-900">{displayApplicationNo}</strong></span>
+                      <span>Page {pIdx + 1} of {template1Pages.length}</span>
+                    </div>
+                  </div>
+                )}
 
-              <div className="space-y-1">
-                {template1Part1.map(clause => (
-                  <ClauseBlock key={clause.id} clause={clause} />
-                ))}
+                <div className="space-y-1">
+                  {pageClauses.map((clause, cIdx) => (
+                    <ClauseBlock key={clause.id ? `${clause.id}-${pIdx}-${cIdx}` : `${clause.clause_number}-${pIdx}-${cIdx}`} clause={clause} />
+                  ))}
+                </div>
               </div>
-            </div>
-            <SignatureBlock />
-          </PageContainer>
-        )}
-
-        {/* ========================================================== */}
-        {/* PAGE 3: TEMPLATE 1 Part 2 (clauses 4-8 Bengali / 7-15 non-Bengali) */}
-        {/* ========================================================== */}
-        {showTemplate1Part2 && (
-          <PageContainer>
-            <div className="flex-1 w-full relative z-20">
-              <DocumentHeader title="Agreement Terms (Continued)" />
-              <div className="space-y-1 mt-6">
-                {template1Part2.map(clause => (
-                  <ClauseBlock key={clause.id} clause={clause} />
-                ))}
-              </div>
-            </div>
-            <SignatureBlock />
-          </PageContainer>
-        )}
-
-        {/* ========================================================== */}
-        {/* ========================================================== */}
-        {/* PAGE 3b: TEMPLATE 1 Part 3 — shown whenever clauses overflow past page 2 */}
-        {/* ========================================================== */}
-        {showTemplate1Part2 && template1Part3.length > 0 && (
-          <PageContainer>
-            <div className="flex-1 w-full relative z-20">
-              <DocumentHeader title="Agreement Terms (Continued)" />
-              <div className="space-y-1 mt-6">
-                {template1Part3.map(clause => (
-                  <ClauseBlock key={clause.id} clause={clause} />
-                ))}
-              </div>
-            </div>
-            <SignatureBlock />
-          </PageContainer>
-        )}
+              <SignatureBlock />
+            </PageContainer>
+          );
+        })}
 
         {/* ========================================================== */}
         {/* TEMPLATE 2 (General Terms & Conditions) */}
         {/* ========================================================== */}
         {showTemplate2 && (() => {
-          const t2Pages = paginateLetterClauses(template2Clauses, {
+          const t2Pages = paginateA4Clauses(template2Clauses, {
             showBengali,
             hasTopLogos: false,
+            firstPageHeaderHeight: 138,
             detailsText: template2?.body || template2?.details || "الشروط والأحكام العامة | সাধারণ শর্তাবলী",
             hasBottomSection: true,
+            bottomSectionHeight: 72,
           });
           const totalT2Pages = t2Pages.length;
 
@@ -726,7 +725,7 @@ export default function AgreementPrintView({
           const hasTopLogos = Boolean(meta?.top_left_logo || meta?.top_center_logo || meta?.top_right_logo);
           const hasBottom = Boolean(meta?.company_logo || meta?.applicant_signature || applicant?.profile?.signature || meta?.show_applicant_signature !== false);
 
-          const pages = paginateLetterClauses(clauses, {
+          const pages = paginateA4Clauses(clauses, {
             showBengali,
             hasTopLogos,
             detailsText: templateDesc,
@@ -755,7 +754,7 @@ export default function AgreementPrintView({
 
                 return (
                   <div key={`${tmpl.id || idx}-p${pageIdx}`} className="w-full overflow-x-auto bg-slate-100 print:bg-transparent print:overflow-visible flex sm:justify-center">
-                    <div className="print-page w-[8.5in] min-w-[8.5in] max-w-[8.5in] min-h-[11in] print:w-[8.5in] print:min-h-[11in] mx-auto bg-white mb-8 shadow-[0_0_20px_rgba(0,0,0,0.15)] print:shadow-none print:m-0 flex flex-col justify-between pt-8 pb-12 px-8 box-border relative shrink-0 text-slate-800">
+                    <div className="print-page w-[210mm] min-w-[210mm] max-w-[210mm] min-h-[297mm] print:w-[210mm] print:min-h-[297mm] mx-auto bg-white mb-8 shadow-[0_0_20px_rgba(0,0,0,0.15)] print:shadow-none print:m-0 flex flex-col justify-between pt-6 pb-12 px-7 box-border relative shrink-0 text-slate-800">
                       
                       {/* Watermark: Rendered centrally on every page */}
                       {customWatermark && (

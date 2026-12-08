@@ -22,11 +22,16 @@ import {
   DocumentCheckIcon,
   EyeIcon,
   CheckCircleIcon,
+  PhotoIcon,
 } from '@heroicons/react/24/outline';
 import api from '../../api/client';
 import AgreementPrintView from './AgreementPrintView';
 import ReceiptPrintView from './ReceiptPrintView';
+import PaymentReceiptViewer from './PaymentReceiptViewer';
+import BrandImagePickerModal from './BrandImagePickerModal';
 import RefundPrintView from './RefundPrintView';
+import RefundReceiptViewer from './RefundReceiptViewer';
+import RefundWizardModal from './RefundWizardModal';
 
 import FormModal from '../../components/common/FormModal';
 import CrudTable from '../../components/common/CrudTable';
@@ -44,8 +49,10 @@ export default function ApplicantDetailPage() {
   const [showPrintView, setShowPrintView] = useState(false);
   const [showReceiptPrintView, setShowReceiptPrintView] = useState(false);
   const [selectedPaymentForReceipt, setSelectedPaymentForReceipt] = useState(null);
+  const [activePreviewPaymentId, setActivePreviewPaymentId] = useState(null);
   const [showRefundPrintView, setShowRefundPrintView] = useState(false);
   const [selectedRefundForPrint, setSelectedRefundForPrint] = useState(null);
+  const [activePreviewRefundId, setActivePreviewRefundId] = useState(null);
   const [printType, setPrintType] = useState('all'); // 'all', 'form', 'tc', 'clauses'
   const [showBengali, setShowBengali] = useState(false);
   const [selectedAgreementDoc, setSelectedAgreementDoc] = useState('all');
@@ -88,6 +95,8 @@ export default function ApplicantDetailPage() {
   const [receiptNumber, setReceiptNumber] = useState('');
   const [importantNote, setImportantNote] = useState('');
   const [countdownDays, setCountdownDays] = useState('');
+  const [authorizedSignatureImage, setAuthorizedSignatureImage] = useState('');
+  const [showSignatureImagePicker, setShowSignatureImagePicker] = useState(false);
   const [paymentError, setPaymentError] = useState(null);
 
   // Refund Form State
@@ -162,6 +171,13 @@ export default function ApplicantDetailPage() {
     staleTime: 1000 * 60 * 5,
   });
 
+  // Fetch company logo & brand variations from System Settings
+  const { data: companyLogosList } = useQuery({
+    queryKey: ['company-logos-list'],
+    queryFn: () => api.get('/company-logos/').then((r) => r.data.results ?? r.data).catch(() => []),
+    staleTime: 1000 * 60 * 5,
+  });
+
   // Mutation for updating applicant profile (preferred refund method only)
   const updateProfileMutation = useMutation({
     mutationFn: (profileData) =>
@@ -226,6 +242,7 @@ export default function ApplicantDetailPage() {
       setPaymentRemarks('');
       setReference('');
       setReceiptNumber('');
+      setAuthorizedSignatureImage('');
       setPaymentError(null);
     },
     onError: (err) => {
@@ -242,6 +259,7 @@ export default function ApplicantDetailPage() {
       setPaymentRemarks('');
       setReference('');
       setReceiptNumber('');
+      setAuthorizedSignatureImage('');
       setPaymentError(null);
       setEditPaymentId(null);
       toast.success('Payment updated successfully!');
@@ -268,6 +286,7 @@ export default function ApplicantDetailPage() {
       setReceiptNumber('');
       setManualExchangeRate('');
       setEuroAmount('');
+      setAuthorizedSignatureImage('');
       setPaymentError(null);
       const presetsList = Array.isArray(importantNotePresets)
         ? importantNotePresets
@@ -312,6 +331,7 @@ export default function ApplicantDetailPage() {
       setReceiptNumber(payment.receipt_number || '');
       setImportantNote(payment.important_note || companyInfo?.money_receipt_important_note || "If the Visa Application has been officially submitted but the visa is not approved, and the candidate's overseas assignment is not completed within timeframe, refund shall be processed as per signed agreement clauses upon written request.");
       setCountdownDays(payment.countdown_days || '');
+      setAuthorizedSignatureImage(payment.authorized_signature_image || '');
       setShowPaymentModal(true);
       console.log('[ApplicantDetailPage] handleEditPayment set showPaymentModal to TRUE');
     } catch (err) {
@@ -455,6 +475,7 @@ export default function ApplicantDetailPage() {
 
   const handlePrintReceipt = (payment) => {
     setSelectedPaymentForReceipt(payment);
+    setActivePreviewPaymentId(payment?.id || null);
     setShowReceiptPrintView(true);
   };
 
@@ -494,6 +515,29 @@ export default function ApplicantDetailPage() {
   const isRefundDataValid = !!rbd.account_holder_name;
 
   const isRejected = applicant.status?.slug?.includes('reject') || applicant.status?.name?.toLowerCase().includes('reject') || applicant.status_name?.toLowerCase().includes('reject');
+
+  // Keep receipt viewer synced with latest applicant.payments data
+  const activeFullscreenPayment = selectedPaymentForReceipt
+    ? (existingPayments.find(p => p.id === selectedPaymentForReceipt.id) || selectedPaymentForReceipt)
+    : null;
+  const embeddedPreviewPayment = existingPayments.length > 0
+    ? (existingPayments.find(p => p.id === activePreviewPaymentId) || existingPayments[existingPayments.length - 1])
+    : null;
+  const paymentForPrintPortal = (showReceiptPrintView && activeFullscreenPayment)
+    ? activeFullscreenPayment
+    : (!showPrintView && !showRefundPrintView && activeTab === 'payments' ? embeddedPreviewPayment : null);
+
+  // Keep refund receipt viewer synced with latest applicant.refunds data
+  const existingRefunds = applicant.refunds || [];
+  const activeFullscreenRefund = selectedRefundForPrint
+    ? (existingRefunds.find(r => r.id === selectedRefundForPrint.id) || selectedRefundForPrint)
+    : null;
+  const embeddedPreviewRefund = existingRefunds.length > 0
+    ? (existingRefunds.find(r => r.id === activePreviewRefundId) || existingRefunds[existingRefunds.length - 1])
+    : null;
+  const refundForPrintPortal = (showRefundPrintView && activeFullscreenRefund)
+    ? activeFullscreenRefund
+    : (!showPrintView && !showReceiptPrintView && activeTab === 'refunds' ? embeddedPreviewRefund : null);
 
   return (
     <div className="space-y-6 max-w-screen-xl mx-auto w-full overflow-x-hidden sm:overflow-visible">
@@ -594,80 +638,70 @@ export default function ApplicantDetailPage() {
         document.body
       )}
 
-      {/* Receipt Screen preview overlay */}
-      {showReceiptPrintView && selectedPaymentForReceipt && (
-        <div className="fixed inset-0 bg-white z-[999] overflow-y-auto">
-          <div className="p-4 bg-slate-100 print:hidden flex items-center justify-between border-b sticky top-0 z-50">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-800">🖨️ Receipt Print Preview</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => window.print()}
-                className="flex items-center gap-2 px-5 py-2.5 bg-blue-700 text-white rounded-xl text-sm font-bold hover:bg-blue-800 transition shadow-md"
-              >
-                <PrinterIcon className="w-5 h-5" /> Save as PDF / Print
-              </button>
-              <button
-                onClick={() => {
-                  setShowReceiptPrintView(false);
-                  setSelectedPaymentForReceipt(null);
-                }}
-                className="px-4 py-2 bg-slate-600 text-white rounded-lg text-sm font-semibold hover:bg-slate-700 transition"
-              >
-                ✕ Close
-              </button>
-            </div>
-          </div>
-          <div id="receipt-preview-content" className="p-4 flex justify-center">
-            <ReceiptPrintView applicant={applicant} payment={selectedPaymentForReceipt} companyInfo={companyInfo} currenciesList={currenciesList} />
-          </div>
-        </div>
+      {/* Receipt Screen preview overlay (PDF Viewer style with smooth zoom controls) */}
+      {showReceiptPrintView && activeFullscreenPayment && (
+        <PaymentReceiptViewer
+          applicant={applicant}
+          payment={activeFullscreenPayment}
+          payments={existingPayments}
+          onSelectPayment={(p) => {
+            setSelectedPaymentForReceipt(p);
+            setActivePreviewPaymentId(p.id);
+          }}
+          companyInfo={companyInfo}
+          currenciesList={currenciesList}
+          onPrint={() => window.print()}
+          onClose={() => {
+            setShowReceiptPrintView(false);
+            setSelectedPaymentForReceipt(null);
+          }}
+          isFullscreen={true}
+        />
       )}
 
       {/* Receipt Print portal */}
-      {showReceiptPrintView && selectedPaymentForReceipt && createPortal(
+      {paymentForPrintPortal && createPortal(
         <div className="print-portal">
-          <ReceiptPrintView applicant={applicant} payment={selectedPaymentForReceipt} companyInfo={companyInfo} currenciesList={currenciesList} />
+          <ReceiptPrintView
+            applicant={applicant}
+            payment={paymentForPrintPortal}
+            companyInfo={companyInfo}
+            currenciesList={currenciesList}
+          />
         </div>,
         document.body
       )}
 
-      {/* Refund Print Screen preview overlay */}
-      {showRefundPrintView && selectedRefundForPrint && (
-        <div className="fixed inset-0 bg-white z-[999] overflow-y-auto">
-          <div className="p-4 bg-slate-100 print:hidden flex items-center justify-between border-b sticky top-0 z-50">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-800">🖨️ Refund Receipt Print Preview</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => window.print()}
-                className="flex items-center gap-2 px-5 py-2.5 bg-blue-700 text-white rounded-xl text-sm font-bold hover:bg-blue-800 transition shadow-md"
-              >
-                <PrinterIcon className="w-5 h-5" /> Save as PDF / Print
-              </button>
-              <button
-                onClick={() => {
-                  setShowRefundPrintView(false);
-                  setSelectedRefundForPrint(null);
-                }}
-                className="px-4 py-2 bg-slate-600 text-white rounded-lg text-sm font-semibold hover:bg-slate-700 transition"
-              >
-                ✕ Close
-              </button>
-            </div>
-          </div>
-          <div id="refund-preview-content" className="p-4 flex justify-center">
-            <RefundPrintView applicant={applicant} refund={selectedRefundForPrint} companyInfo={companyInfo} currenciesList={currenciesList} />
-          </div>
-        </div>
+      {/* Refund Print Screen preview overlay (PDF Viewer style with smooth zoom) */}
+      {showRefundPrintView && activeFullscreenRefund && (
+        <RefundReceiptViewer
+          applicant={applicant}
+          refund={activeFullscreenRefund}
+          refunds={existingRefunds}
+          onSelectRefund={(r) => {
+            setSelectedRefundForPrint(r);
+            setActivePreviewRefundId(r.id);
+          }}
+          companyInfo={companyInfo}
+          currenciesList={currenciesList}
+          onPrint={() => window.print()}
+          onClose={() => {
+            setShowRefundPrintView(false);
+            setSelectedRefundForPrint(null);
+          }}
+          isFullscreen={true}
+        />
       )}
 
       {/* Refund Print portal */}
-      {showRefundPrintView && selectedRefundForPrint && createPortal(
+      {refundForPrintPortal && createPortal(
         <div className="print-portal">
-          <RefundPrintView applicant={applicant} refund={selectedRefundForPrint} companyInfo={companyInfo} currenciesList={currenciesList} />
+          <RefundPrintView
+            applicant={applicant}
+            refund={refundForPrintPortal}
+            companyInfo={companyInfo}
+            currenciesList={currenciesList}
+          />
         </div>,
         document.body
       )}
@@ -1040,13 +1074,27 @@ export default function ApplicantDetailPage() {
                       </td>
                       <td className="px-5 py-4 text-slate-500">{payment.payment_date || '—'}</td>
                       <td className="px-5 py-4 capitalize text-slate-600">{payment.payment_method || '—'}</td>
-                      <td className="px-5 py-4 text-slate-500">{payment.remarks || '—'}</td>
+                      <td className="px-5 py-4 text-slate-500">{payment.note || payment.remarks || '—'}</td>
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-2">
                           <button
+                            type="button"
+                            onClick={() => setActivePreviewPaymentId(payment.id)}
+                            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                              embeddedPreviewPayment?.id === payment.id
+                                ? 'bg-slate-800 text-white'
+                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
+                            title="Inspect receipt in live viewer below"
+                          >
+                            <EyeIcon className="w-3.5 h-3.5" />
+                            {embeddedPreviewPayment?.id === payment.id ? 'Viewing' : 'Inspect'}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handlePrintReceipt(payment)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors"
-                            title="Download Receipt"
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                            title="Open Full Receipt Viewer / Download PDF"
                           >
                             <PrinterIcon className="w-4 h-4" /> Receipt
                           </button>
@@ -1097,6 +1145,21 @@ export default function ApplicantDetailPage() {
                 )}
               </table>
             </div>
+
+            {/* Embedded Live Payment Receipt Viewer (matching Agreement PDF Viewer) */}
+            {embeddedPreviewPayment && (
+              <PaymentReceiptViewer
+                applicant={applicant}
+                payment={embeddedPreviewPayment}
+                payments={existingPayments}
+                onSelectPayment={(p) => setActivePreviewPaymentId(p.id)}
+                companyInfo={companyInfo}
+                currenciesList={currenciesList}
+                onPrint={() => window.print()}
+                onOpenFullscreen={() => handlePrintReceipt(embeddedPreviewPayment)}
+                isFullscreen={false}
+              />
+            )}
 
             {/* Modal for Payment Record Creation */}
             {showPaymentModal && createPortal(
@@ -1291,6 +1354,54 @@ export default function ApplicantDetailPage() {
                           className="w-full px-3 py-2 border border-orange-200 bg-orange-50/30 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500/20 h-20 leading-relaxed font-medium"
                         />
                       </div>
+
+                      {/* Authorized Signature & Seal Image Selection (from System Settings -> Company Logo & Brand Variations) */}
+                      <div className="col-span-1 sm:col-span-2">
+                        <div className="flex items-center justify-between mb-1.5 gap-2">
+                          <label className="block text-xs font-bold text-slate-600 uppercase">
+                            Authorized Signature &amp; Seal Image
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setShowSignatureImagePicker(true)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            <PhotoIcon className="w-4 h-4" />
+                            {authorizedSignatureImage ? 'Change Image' : 'Image Selection'}
+                          </button>
+                        </div>
+
+                        {authorizedSignatureImage ? (
+                          <div className="flex items-center justify-between gap-3 p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-24 h-12 bg-white border border-slate-200 rounded-lg p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                                <img
+                                  src={authorizedSignatureImage}
+                                  alt="Selected Authorized Signature & Seal"
+                                  className="max-h-full max-w-full object-contain"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-700">Selected Signature / Seal</p>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                  Displayed above Authorized Signature &amp; Seal on receipt
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setAuthorizedSignatureImage('')}
+                              className="px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-lg transition-colors shrink-0 cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="px-3 py-2.5 bg-slate-50/70 border border-dashed border-slate-300 rounded-xl text-[11px] text-slate-500 flex items-center justify-between gap-2">
+                            <span>No image selected. Pick from System Settings → Company Logo &amp; Brand Variations.</span>
+                          </div>
+                        )}
+                      </div>
                     </div>
                     {/* Separate section for Applicant Profile update (only on 2nd payment) */}
                     {nextInstallmentType === 'SECOND' && !isPaymentComplete && (
@@ -1351,6 +1462,7 @@ export default function ApplicantDetailPage() {
                           receipt_number: receiptNumber,
                           note: paymentRemarks,
                           important_note: importantNote,
+                          authorized_signature_image: authorizedSignatureImage || '',
                           manual_exchange_rate: calcRate ? String(calcRate) : null,
                           euro_amount: eurNum ? Number(eurNum.toFixed(2)) : null,
                           countdown_days: (isSecondModal && countdownDays) ? Number(countdownDays) : null,
@@ -1373,315 +1485,234 @@ export default function ApplicantDetailPage() {
               </div>,
               document.body
             )}
+
+            {/* Brand Image Picker Modal (System Settings -> Company Logo & Brand Variations) */}
+            <BrandImagePickerModal
+              isOpen={showSignatureImagePicker}
+              onClose={() => setShowSignatureImagePicker(false)}
+              selectedUrl={authorizedSignatureImage}
+              onSelect={setAuthorizedSignatureImage}
+              companyInfo={companyInfo}
+              companyLogos={companyLogosList}
+            />
           </div>
         )}
 
-        {activeTab === 'refunds' && (
-          <div className="space-y-6">
-            {/* Warning Banner if not rejected */}
-            {!isRejected && (
-              <div className="bg-amber-50 border border-amber-200 text-amber-700 p-4 rounded-xl text-sm mb-4 font-semibold">
-                Notice: Refund records can only be auto-generated when an applicant's status indicates a rejection.
-              </div>
-            )}
+        {activeTab === 'refunds' && (() => {
+          const secondPaymentsList = existingPayments.filter((p) => p.installment_type === 'SECOND');
+          const secondPayBaseEur = (secondPaymentsList.length > 0 ? secondPaymentsList : existingPayments).reduce(
+            (acc, p) => acc + (Number(p.euro_amount) || 0),
+            0
+          );
+          const methodLabels = {
+            BANK: 'Bank Transfer',
+            BANK_TRANSFER: 'Bank Transfer',
+            CHEQUE: 'Cheque',
+            CASH: 'Cash',
+            WESTERN_UNION: 'Western Union',
+            MOBILE_BANKING: 'Mobile Banking',
+          };
 
-            {/* Warning Banner if Refund Destination is missing */}
-            {isRejected && !isRefundDataValid && (
-              <div className="bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-sm mb-4 font-semibold">
-                ⚠️ Action Required: You must record the applicant's Refund Destination details before you can process this refund.
-              </div>
-            )}
-
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-slate-800 text-base">Refund Logs</h3>
-              <button
-                onClick={() => setShowRefundModal(true)}
-                disabled={applicant?.refunds && applicant.refunds.length > 0}
-                className="flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-xl text-sm font-semibold shadow hover:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                title={applicant?.refunds && applicant.refunds.length > 0 ? "A refund receipt has already been generated" : "Approve & Disburse Refund"}
-              >
-                <PlusIcon className="w-4 h-4" />
-                Approve & Disburse Refund
-              </button>
-            </div>
-
-            {/* Refund Destination Form */}
-            <div className="bg-slate-50 rounded-2xl p-5 border border-slate-200/60 space-y-4">
-              <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">Refund Destination Details</h4>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  updateBankDetailsMutation.mutate({
-                    account_holder_name: destHolder,
-                    bank_name: destMethod === 'MOBILE' ? destBank : (destMethod === 'BANK' ? destBank : ''),
-                    branch_name: destMethod === 'BANK' ? destBranch : '',
-                    district_name: 'Default',
-                    account_number_or_iban: destMethod === 'BANK' ? destAccount : '',
-                    routing_number: destMethod === 'BANK' ? destRouting : '',
-                    mobile_number: destMethod === 'MOBILE' ? destMobile : '',
-                    country: 'BD',
-                    notes: destMethod
-                  });
-                }}
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-              >
-                <div className="md:col-span-2 lg:col-span-3">
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Refund Method</label>
-                  <select
-                    value={destMethod}
-                    onChange={e => setDestMethod(e.target.value)}
-                    className="w-full md:w-1/3 px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs"
-                  >
-                    <option value="BANK">Bank Transfer</option>
-                    <option value="MOBILE">Mobile Banking</option>
-                    <option value="CASH">Cash</option>
-                  </select>
+          return (
+            <div className="space-y-6">
+              {/* Notice Banner if applicant is not rejected yet */}
+              {!isRejected && (
+                <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl text-xs sm:text-sm font-semibold">
+                  Notice: Refund records can only be generated once the applicant&apos;s status indicates a rejection.
                 </div>
+              )}
 
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
-                    {destMethod === 'BANK' ? 'Account Holder Name *' : 'Receiver Name *'}
-                  </label>
-                  <input
-                    type="text"
-                    value={destHolder}
-                    onChange={e => setDestHolder(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs"
-                  />
-                </div>
-
-                {destMethod === 'MOBILE' && (
-                  <>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Provider *</label>
-                      <select
-                        value={destBank}
-                        onChange={e => setDestBank(e.target.value)}
-                        className="w-full px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs"
-                      >
-                        <option value="">Select Provider</option>
-                        <option value="bKash">bKash</option>
-                        <option value="Nagad">Nagad</option>
-                        <option value="Rocket">Rocket</option>
-                        <option value="Upay">Upay</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Mobile Number *</label>
-                      <input
-                        type="text"
-                        value={destMobile}
-                        onChange={e => setDestMobile(e.target.value)}
-                        className="w-full px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {destMethod === 'BANK' && (
-                  <>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Bank Name *</label>
-                      <input
-                        type="text"
-                        value={destBank}
-                        onChange={e => setDestBank(e.target.value)}
-                        className="w-full px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Branch Name *</label>
-                      <input
-                        type="text"
-                        value={destBranch}
-                        onChange={e => setDestBranch(e.target.value)}
-                        className="w-full px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Account Number / IBAN *</label>
-                      <input
-                        type="text"
-                        value={destAccount}
-                        onChange={e => setDestAccount(e.target.value)}
-                        className="w-full px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Routing Number</label>
-                      <input
-                        type="text"
-                        value={destRouting}
-                        onChange={e => setDestRouting(e.target.value)}
-                        className="w-full px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs"
-                      />
-                    </div>
-                  </>
-                )}
-
-                <div className="md:col-span-2 lg:col-span-3 flex justify-end mt-2">
-                  <button
-                    type="submit"
-                    disabled={
-                      (destMethod === 'BANK' && (!destHolder || !destBank || !destBranch || !destAccount)) ||
-                      (destMethod === 'MOBILE' && (!destHolder || !destBank || !destMobile)) ||
-                      (destMethod === 'CASH' && !destHolder) ||
-                      updateBankDetailsMutation.isPending
-                    }
-                    className="px-4 py-2 bg-slate-800 text-white rounded-xl text-xs font-semibold hover:bg-slate-900 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {updateBankDetailsMutation.isPending ? 'Saving...' : 'Save Destination Details'}
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            {/* Refunds Table */}
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto w-full">
-              <table className="w-full text-sm whitespace-nowrap min-w-[700px]">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-100">
-                    {['Refund Receipt No.', 'Refund Amount', 'Euro Equivalent (€)', 'Status', 'Method', 'Remarks', 'Actions'].map((h) => (
-                      <th key={h} className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-50">
-                  {applicant.refunds?.map((refund) => (
-                    <tr key={refund.id} className="hover:bg-slate-50/50">
-                      <td className="px-5 py-4 font-mono text-xs font-bold text-slate-500">{refund.receipt_number || `REF-${refund.id}`}</td>
-                      <td className="px-5 py-4 font-semibold text-slate-800">
-                        {getCurrencySymbol(refund.currency || 'EUR')}{Number(refund.refund_amount).toLocaleString()} <span className="text-xs text-slate-400 font-mono font-normal">({refund.currency || 'EUR'})</span>
-                      </td>
-                      <td className="px-5 py-4 font-mono font-bold text-emerald-700">
-                        €{Number(refund.euro_amount || refund.refund_amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-                      <td className="px-5 py-4">
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-700 capitalize">
-                          {refund.refund_status}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 capitalize text-slate-600">{refund.refund_method || '—'}</td>
-                      <td className="px-5 py-4 text-slate-500">{refund.refund_reason || '—'}</td>
-                      <td className="px-5 py-4">
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => {
-                              setSelectedRefundForPrint(refund);
-                              setShowRefundPrintView(true);
-                            }}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors"
-                            title="Print Refund Details"
-                          >
-                            <PrinterIcon className="w-4 h-4" /> Print
-                          </button>
-                          {refund.refund_status !== 'paid' && refund.refund_status !== 'cancelled' && (
-                            <button
-                              onClick={() => {
-                                if (window.confirm("Are you sure you want to mark this refund as Paid? This will send an email to the applicant.")) {
-                                  markRefundPaidMutation.mutate(refund.id);
-                                }
-                              }}
-                              disabled={markRefundPaidMutation.isPending}
-                              className="px-3 py-1 bg-green-50 text-green-700 font-semibold rounded-lg text-xs hover:bg-green-100 disabled:opacity-50"
-                            >
-                              Mark as Paid
-                            </button>
-                          )}
-                          <button
-                            onClick={() => {
-                              if (window.confirm("Are you sure you want to delete this refund receipt? This action cannot be undone.")) {
-                                deleteRefundMutation.mutate(refund.id);
-                              }
-                            }}
-                            disabled={deleteRefundMutation.isPending}
-                            className="p-1.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors disabled:opacity-50"
-                            title="Delete Refund"
-                          >
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {(!applicant.refunds || applicant.refunds.length === 0) && (
-                    <tr>
-                      <td colSpan={5} className="py-12 text-center text-slate-400">No refunds processed yet</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-
-
-            {/* Modal for Refund record creation */}
-            {showRefundModal && (
-              <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
-                <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-2xl flex flex-col max-h-[90vh]">
-                  {/* Header */}
-                  <div className="flex items-center justify-between border-b pb-3 shrink-0">
-                    <h3 className="font-bold text-slate-800 text-lg">Generate Refund Record</h3>
-                    <button
-                      onClick={() => setShowRefundModal(false)}
-                      className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors text-lg font-bold leading-none"
-                      title="Close"
-                    >
-                      ✕
-                    </button>
-                  </div>
-
-                  {/* Body */}
-                  <div className="flex-1 overflow-y-auto py-4 pr-1 space-y-4">
-                    <p className="text-xs text-slate-400 leading-normal">
-                      This will automatically calculate the refundable balance based on the current payments list.
+              {/* Modern Refund Overview & Action Header */}
+              <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-6">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      2nd Payment Base (EUR)
                     </p>
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-400 uppercase mb-1">Reason / Notes</label>
-                        <textarea
-                          value={refundRemarks}
-                          onChange={(e) => setRefundRemarks(e.target.value)}
-                          placeholder="e.g. Visa rejection refund"
-                          className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 h-20"
-                        />
-                      </div>
-                    </div>
+                    <p className="text-lg font-black text-slate-900 font-mono">
+                      €{secondPayBaseEur.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
                   </div>
-
-                  {/* Footer */}
-                  <div className="flex gap-2 justify-end text-sm font-semibold pt-3 border-t shrink-0">
-                    <button
-                      onClick={() => setShowRefundModal(false)}
-                      className="px-4 py-2 border border-slate-200 rounded-lg hover:bg-slate-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={() => generateRefundMutation.mutate({
-                        reason: refundRemarks,
-                      })}
-                      disabled={generateRefundMutation.isPending}
-                      className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center min-w-[140px]"
-                    >
-                      {generateRefundMutation.isPending ? (
-                        <>
-                          <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
-                          Generating...
-                        </>
-                      ) : (
-                        'Generate Refund'
-                      )}
-                    </button>
+                  <div className="h-8 w-[1px] bg-slate-200 hidden sm:block" />
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Standard 80% Refundable
+                    </p>
+                    <p className="text-lg font-black text-emerald-700 font-mono">
+                      €{(secondPayBaseEur * 0.8).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                  <div className="h-8 w-[1px] bg-slate-200 hidden sm:block" />
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Supported Methods
+                    </p>
+                    <p className="text-xs font-bold text-slate-700 mt-1">
+                      Bank Transfer • Cheque • Cash • Western Union
+                    </p>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowRefundModal(true)}
+                  disabled={existingRefunds.length > 0}
+                  className="flex items-center justify-center gap-2 px-5 py-2.5 bg-[#1b3b6f] text-white rounded-xl text-sm font-bold shadow hover:bg-[#0f2547] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                  title={existingRefunds.length > 0 ? 'A refund receipt has already been generated' : 'Open Automated Refund Receipt Wizard'}
+                >
+                  <PlusIcon className="w-4 h-4" />
+                  Approve &amp; Disburse Refund
+                </button>
               </div>
-            )}
-          </div>
-        )}
+
+              {/* Refunds Table */}
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto w-full">
+                <table className="w-full text-sm whitespace-nowrap min-w-[760px]">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-100">
+                      {['Receipt No.', 'Refund Date', 'Method', 'Percentage', 'Refund Amount', 'Euro Equivalent (€)', 'Status', 'Actions'].map((h) => (
+                        <th key={h} className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {existingRefunds.map((refund) => {
+                      const mKey = (refund.refund_method || '').toUpperCase();
+                      const mLabel = methodLabels[mKey] || refund.refund_method || '—';
+                      return (
+                        <tr key={refund.id} className="hover:bg-slate-50/50">
+                          <td className="px-5 py-4 font-mono text-xs font-bold text-slate-700">
+                            {refund.receipt_number || `REF-${refund.id}`}
+                          </td>
+                          <td className="px-5 py-4 font-mono text-xs text-slate-600">
+                            {refund.refund_date ? new Date(refund.refund_date).toLocaleDateString('en-GB') : '—'}
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                              {mLabel}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4 font-mono text-xs font-bold text-slate-700">
+                            {Number(refund.refund_percentage || 80)}%
+                          </td>
+                          <td className="px-5 py-4 font-semibold text-slate-900">
+                            {getCurrencySymbol(refund.currency || 'EUR')}{Number(refund.refund_amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+                            <span className="text-xs text-slate-400 font-mono font-normal">({refund.currency || 'EUR'})</span>
+                          </td>
+                          <td className="px-5 py-4 font-mono font-bold text-emerald-700">
+                            €{Number(refund.euro_amount || refund.refund_amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
+                              refund.refund_status === 'paid'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {refund.refund_status}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setActivePreviewRefundId(refund.id)}
+                                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                  embeddedPreviewRefund?.id === refund.id
+                                    ? 'bg-slate-800 text-white'
+                                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                }`}
+                                title="Inspect refund receipt in live viewer below"
+                              >
+                                <EyeIcon className="w-3.5 h-3.5" />
+                                {embeddedPreviewRefund?.id === refund.id ? 'Viewing' : 'Inspect'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedRefundForPrint(refund);
+                                  setActivePreviewRefundId(refund.id);
+                                  setShowRefundPrintView(true);
+                                }}
+                                className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                                title="Open Full Refund Receipt Viewer / Print PDF"
+                              >
+                                <PrinterIcon className="w-4 h-4" /> Receipt
+                              </button>
+                              {refund.refund_status !== 'paid' && refund.refund_status !== 'cancelled' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (window.confirm('Are you sure you want to mark this refund as Paid? This will send an email to the applicant.')) {
+                                      markRefundPaidMutation.mutate(refund.id);
+                                    }
+                                  }}
+                                  disabled={markRefundPaidMutation.isPending}
+                                  className="px-3 py-1.5 bg-emerald-50 text-emerald-700 font-bold rounded-lg text-xs hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                                >
+                                  Mark as Paid
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (window.confirm('Are you sure you want to delete this refund receipt? This action cannot be undone.')) {
+                                    deleteRefundMutation.mutate(refund.id);
+                                  }
+                                }}
+                                disabled={deleteRefundMutation.isPending}
+                                className="p-1.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+                                title="Delete Refund"
+                              >
+                                <TrashIcon className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {existingRefunds.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="py-12 text-center text-slate-400">
+                          No refund receipts generated yet. Click &ldquo;Approve &amp; Disburse Refund&rdquo; to launch the 2-step refund wizard.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Embedded Live Refund Receipt Preview Canvas (matching Payment & Agreement PDF Viewer) */}
+              {embeddedPreviewRefund && (
+                <RefundReceiptViewer
+                  applicant={applicant}
+                  refund={embeddedPreviewRefund}
+                  refunds={existingRefunds}
+                  onSelectRefund={(r) => setActivePreviewRefundId(r.id)}
+                  companyInfo={companyInfo}
+                  currenciesList={currenciesList}
+                  onPrint={() => window.print()}
+                  onOpenFullscreen={() => {
+                    setSelectedRefundForPrint(embeddedPreviewRefund);
+                    setShowRefundPrintView(true);
+                  }}
+                  isFullscreen={false}
+                />
+              )}
+
+              {/* 2-Step Automated Refund Receipt Wizard Modal */}
+              <RefundWizardModal
+                isOpen={showRefundModal}
+                onClose={() => setShowRefundModal(false)}
+                applicant={applicant}
+                currenciesList={currenciesList}
+                companyInfo={companyInfo}
+                companyLogosList={companyLogosList}
+                onSubmit={(payload) => generateRefundMutation.mutate(payload)}
+                isSubmitting={generateRefundMutation.isPending}
+              />
+            </div>
+          );
+        })()}
 
         {activeTab === 'agreements' && (
           <div className="bg-white rounded-2xl p-6 border border-slate-100 space-y-6">
@@ -1704,7 +1735,7 @@ export default function ApplicantDetailPage() {
                       Applicant Agreements Dossier
                     </h3>
                     <p className="text-slate-500 text-sm mt-0.5">
-                      Review and print complete legal agreements for <span className="font-semibold text-slate-700">{applicant?.full_name}</span>. Documents are structured by agreement across standard Letter paper.
+                      Review and print complete legal agreements for <span className="font-semibold text-slate-700">{applicant?.full_name}</span>. Documents are structured by agreement across standard A4 paper.
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -1748,7 +1779,7 @@ export default function ApplicantDetailPage() {
                   </label>
                   <div className="text-xs text-amber-900/80 bg-white/70 px-3.5 py-2 rounded-lg border border-amber-200/60 shadow-sm flex items-center gap-2">
                     <span>📄</span>
-                    <span>Multi-page contracts auto-paginate across Letter sheets with sentence-justified page splits.</span>
+                    <span>Multi-page contracts auto-paginate across A4 sheets with sentence-justified page splits.</span>
                   </div>
                 </div>
 
@@ -1998,7 +2029,7 @@ export default function ApplicantDetailPage() {
                               <button
                                 onClick={() => setAgreementPreviewScale(1.0)}
                                 className={`px-2 py-1 rounded ${agreementPreviewScale === 1.0 ? 'bg-slate-700 text-white font-bold' : 'hover:text-white'}`}
-                                title="100% full scale Letter paper"
+                                title="100% full scale A4 paper"
                               >
                                 100%
                               </button>
