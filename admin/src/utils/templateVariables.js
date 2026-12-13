@@ -260,54 +260,54 @@ export function paginateA4Clauses(clauses, {
     return [[]];
   }
 
-  // Visual line counter: models CSS line-wrapping in 704px A4 text column (794px - 56px margins - 34px badge/gap)
+  // Visual line counter: models actual CSS line-wrapping in 714px A4 text column (794px - 56px margins - 24px badge/gap)
   const countVisualLines = (text, charsPerLine) => {
     if (!text || typeof text !== 'string') return 0;
     const lines = text.split('\n');
     return lines.reduce((acc, line) => {
       const trimmed = line.trim();
-      if (!trimmed) return acc + 0.6; // compact paragraph break
+      if (!trimmed) return acc + 0.4;
       return acc + Math.max(1, Math.ceil(trimmed.length / charsPerLine));
     }, 0);
   };
 
-  // Realistic height estimation (px) matching rendered industrial-standard legal DOM elements
+  // Accurately calibrated height estimation (px) matching rendered A4 legal DOM elements
   const estimateClauseHeight = (clause) => {
-    let h = 10; // container padding & vertical align
+    let h = 6; // compact wrapper spacing
 
     // Title row (12.5px serif font, pb-0.5 mb-0.5 border-b)
     if (clause.title_en || clause.title_ar || clause.title_bn) {
       const combinedTitle = `${clause.title_en || ''} ${clause.title_ar || ''} ${showBengali ? clause.title_bn || '' : ''}`.trim();
-      h += combinedTitle.length > 76 ? 38 : 22;
+      h += combinedTitle.length > 95 ? 32 : 19;
     }
 
-    // English body (11.5px serif, leading-[1.48]: ~17px per line, ~95 chars per line in 704px column)
+    // English body (11.5px serif, leading-[1.48] = 17px/line, ~122 chars/line in 714px column)
     const enText = (clause.body_en || '').trim();
     if (enText) {
-      const enLines = countVisualLines(enText, 95);
-      h += enLines * 17 + 3;
+      const enLines = countVisualLines(enText, 122);
+      h += enLines * 16.8 + 2;
     }
 
-    // Arabic and Bengali body (10.5px sans, leading-[1.52])
+    // Arabic and Bengali body (10.5px sans, leading-[1.52] = 16px/line)
     const arText = (clause.body_ar || '').trim();
     const bnText = showBengali ? (clause.body_bn || '').trim() : '';
 
     if (arText && bnText) {
-      // 2 columns (~342px each): ~42 chars per line, ~20px line height for Bengali/Arabic
-      const arLines = countVisualLines(arText, 42);
-      const bnLines = countVisualLines(bnText, 42);
-      h += Math.max(arLines, bnLines) * 20 + 4;
+      // 2 columns (~349px each): ~56 chars/line Arabic, ~52 chars/line Bengali
+      const arLines = countVisualLines(arText, 56);
+      const bnLines = countVisualLines(bnText, 52);
+      h += Math.max(arLines, bnLines) * 16.5 + 3;
     } else if (arText) {
-      // Single full-width column (~704px): ~84 chars per line, ~19px per line
-      const arLines = countVisualLines(arText, 84);
-      h += arLines * 19 + 3;
+      // Single full-width column (~714px): ~116 chars/line
+      const arLines = countVisualLines(arText, 116);
+      h += arLines * 16.5 + 2;
     } else if (bnText) {
-      const bnLines = countVisualLines(bnText, 84);
-      h += bnLines * 20 + 3;
+      const bnLines = countVisualLines(bnText, 108);
+      h += bnLines * 16.5 + 2;
     }
 
-    h += 8; // inter-clause margin (mb-2)
-    return Math.max(40, Math.ceil(h));
+    h += 6; // inter-clause margin (mb-2)
+    return Math.max(30, Math.ceil(h));
   };
 
   const clauseHeights = clauses.map(estimateClauseHeight);
@@ -316,13 +316,13 @@ export function paginateA4Clauses(clauses, {
   // Total physical height: 297mm = 1123px.
   // Page padding: pt-6 (24px) + pb-14 (56px including 40px footer bar) = 80px.
   // Total inner sheet space: 1123 - 80 = 1043px.
-  // USABLE_PAGE_CAPACITY = 1005px (leaves a reliable 38px anti-clipping buffer while maximizing text per page).
-  const USABLE_PAGE_CAPACITY = 1005;
+  // USABLE_PAGE_CAPACITY = 1030px (maximizes clause density per A4 page while preventing clipping).
+  const USABLE_PAGE_CAPACITY = 1030;
 
-  const descLines = countVisualLines(detailsText, 88);
+  const descLines = countVisualLines(detailsText, 105);
   const computedPage1Header = firstPageHeaderHeight !== null
     ? firstPageHeaderHeight + extraFirstPageHeaderHeight
-    : (hasTopLogos ? 64 : 0) + 52 + (descLines * 15) + extraFirstPageHeaderHeight;
+    : (hasTopLogos ? 58 : 0) + 46 + (descLines * 14) + extraFirstPageHeaderHeight;
   const lastPageBottomReserve = perPageFooterHeight > 0 ? perPageFooterHeight : (hasBottomSection ? bottomSectionHeight : 0);
 
   // Step 1: Check if all clauses fit on 1 single A4 page
@@ -353,9 +353,9 @@ export function paginateA4Clauses(clauses, {
     if (currentPageClauses.length > 0 && (currentHeight + cH > maxBudget)) {
       const spaceLeft = maxBudget - currentHeight;
 
-      // If meaningful space remains on the A4 page (>= 110px) and the clause can split cleanly:
-      if (spaceLeft >= 110 && cH > spaceLeft) {
-        const ratio = Math.min(0.82, Math.max(0.25, (spaceLeft - 24) / cH));
+      // If meaningful space remains on the A4 page (>= 65px) and the clause can split cleanly:
+      if (spaceLeft >= 65 && cH > spaceLeft) {
+        const ratio = Math.min(0.88, Math.max(0.2, (spaceLeft - 18) / cH));
         const [part1, part2, canSplit] = splitClauseForPagination(clause, ratio);
 
         if (canSplit) {

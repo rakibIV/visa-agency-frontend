@@ -233,11 +233,11 @@ export default function RefundPrintView({ applicant, refund, companyInfo, curren
           className="refund-print-card w-[210mm] min-w-[210mm] max-w-[210mm] print:w-[210mm] h-[297mm] min-h-[297mm] max-h-[297mm] print:min-h-[297mm] bg-white text-slate-900 shadow-[0_14px_40px_rgba(15,23,42,0.3)] print:shadow-none print:m-0 flex flex-col relative shrink-0 border border-slate-200 print:border-none overflow-hidden rounded-lg print:rounded-none font-sans"
           style={{ pageBreakAfter: 'avoid', margin: '0 auto' }}
         >
-          {/* Top-right Navy & Gold Ribbon Accent */}
+          {/* Top-right Navy & Gold Ribbon Accent — flush to very corner */}
           <img
             src={topIllustration}
             alt=""
-            className="absolute top-0 right-24 w-64 opacity-85 pointer-events-none z-[1]"
+            className="absolute top-0 right-0 m-0 p-0 w-64 opacity-85 pointer-events-none z-[1]"
           />
 
           {/* Subtle Centered Watermark Behind All Content */}

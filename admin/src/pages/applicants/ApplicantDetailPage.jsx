@@ -23,6 +23,8 @@ import {
   EyeIcon,
   CheckCircleIcon,
   PhotoIcon,
+  MagnifyingGlassPlusIcon,
+  MagnifyingGlassMinusIcon,
 } from '@heroicons/react/24/outline';
 import api from '../../api/client';
 import AgreementPrintView from './AgreementPrintView';
@@ -35,6 +37,7 @@ import RefundWizardModal from './RefundWizardModal';
 
 import FormModal from '../../components/common/FormModal';
 import CrudTable from '../../components/common/CrudTable';
+import ActionMenu from '../../components/common/ActionMenu';
 import toast from 'react-hot-toast';
 import { parseApiError } from '../../utils/errorParser';
 
@@ -56,7 +59,12 @@ export default function ApplicantDetailPage() {
   const [printType, setPrintType] = useState('all'); // 'all', 'form', 'tc', 'clauses'
   const [showBengali, setShowBengali] = useState(false);
   const [selectedAgreementDoc, setSelectedAgreementDoc] = useState('all');
-  const [agreementPreviewScale, setAgreementPreviewScale] = useState(0.72);
+  const [agreementPreviewScale, setAgreementPreviewScale] = useState(() => {
+    if (typeof window === 'undefined') return 0.75;
+    if (window.innerWidth < 640) return 0.42;
+    if (window.innerWidth < 1024) return 0.62;
+    return 0.75;
+  });
   const [editPaymentId, setEditPaymentId] = useState(null);
 
   // Agreement Print Customization: Reference No and Date (Static frontend fields for generous templates)
@@ -425,6 +433,18 @@ export default function ApplicantDetailPage() {
     }
   });
 
+  const cancelRefundMutation = useMutation({
+    mutationFn: ({ refundId, reason }) =>
+      api.post(`/applicants/${id}/refunds/${refundId}/cancel/`, { reason }),
+    onSuccess: () => {
+      queryClient.invalidateQueries(['applicant', id]);
+      toast.success('Refund cancelled/voided. You can now issue a new refund.');
+    },
+    onError: (err) => {
+      toast.error('Failed to cancel refund: ' + (err.response?.data?.detail || err.message));
+    }
+  });
+
   const deleteApplicantMutation = useMutation({
     mutationFn: () => api.delete(`/applicants/${id}/`),
     onSuccess: () => {
@@ -529,11 +549,12 @@ export default function ApplicantDetailPage() {
 
   // Keep refund receipt viewer synced with latest applicant.refunds data
   const existingRefunds = applicant.refunds || [];
+  const activeRefund = existingRefunds.find((r) => r.refund_status !== 'cancelled') || null;
   const activeFullscreenRefund = selectedRefundForPrint
     ? (existingRefunds.find(r => r.id === selectedRefundForPrint.id) || selectedRefundForPrint)
     : null;
   const embeddedPreviewRefund = existingRefunds.length > 0
-    ? (existingRefunds.find(r => r.id === activePreviewRefundId) || existingRefunds[existingRefunds.length - 1])
+    ? (existingRefunds.find(r => r.id === activePreviewRefundId) || activeRefund || existingRefunds[existingRefunds.length - 1])
     : null;
   const refundForPrintPortal = (showRefundPrintView && activeFullscreenRefund)
     ? activeFullscreenRefund
@@ -1076,20 +1097,7 @@ export default function ApplicantDetailPage() {
                       <td className="px-5 py-4 capitalize text-slate-600">{payment.payment_method || '—'}</td>
                       <td className="px-5 py-4 text-slate-500">{payment.note || payment.remarks || '—'}</td>
                       <td className="px-5 py-4">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setActivePreviewPaymentId(payment.id)}
-                            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                              embeddedPreviewPayment?.id === payment.id
-                                ? 'bg-slate-800 text-white'
-                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                            }`}
-                            title="Inspect receipt in live viewer below"
-                          >
-                            <EyeIcon className="w-3.5 h-3.5" />
-                            {embeddedPreviewPayment?.id === payment.id ? 'Viewing' : 'Inspect'}
-                          </button>
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handlePrintReceipt(payment)}
@@ -1098,30 +1106,34 @@ export default function ApplicantDetailPage() {
                           >
                             <PrinterIcon className="w-4 h-4" /> Receipt
                           </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              console.log('[ApplicantDetailPage] Edit Payment button CLICKED for payment:', payment);
-                              e.preventDefault();
-                              e.stopPropagation();
-                              handleEditPayment(payment);
-                            }}
-                            className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-lg transition-colors cursor-pointer"
-                            title="Edit Payment"
-                          >
-                            <PencilSquareIcon className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              if (window.confirm('Are you sure you want to delete this payment?')) {
-                                deletePaymentMutation.mutate(payment.id);
-                              }
-                            }}
-                            className="p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500 rounded-lg transition-colors"
-                            title="Delete Payment"
-                          >
-                            <TrashIcon className="w-4 h-4" />
-                          </button>
+                          <ActionMenu
+                            label="Payment actions"
+                            items={[
+                              {
+                                key: 'inspect',
+                                label: embeddedPreviewPayment?.id === payment.id ? 'Viewing in Canvas' : 'Inspect in Canvas',
+                                icon: EyeIcon,
+                                onClick: () => setActivePreviewPaymentId(payment.id),
+                              },
+                              {
+                                key: 'edit',
+                                label: 'Edit Payment',
+                                icon: PencilSquareIcon,
+                                onClick: () => handleEditPayment(payment),
+                              },
+                              {
+                                key: 'delete',
+                                label: 'Delete Payment',
+                                icon: TrashIcon,
+                                tone: 'danger',
+                                onClick: () => {
+                                  if (window.confirm('Are you sure you want to delete this payment?')) {
+                                    deletePaymentMutation.mutate(payment.id);
+                                  }
+                                },
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -1514,60 +1526,240 @@ export default function ApplicantDetailPage() {
           };
 
           return (
-            <div className="space-y-6">
+            <div className="space-y-5 sm:space-y-6">
               {/* Notice Banner if applicant is not rejected yet */}
               {!isRejected && (
-                <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl text-xs sm:text-sm font-semibold">
-                  Notice: Refund records can only be generated once the applicant&apos;s status indicates a rejection.
+                <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-start gap-2.5">
+                  <span className="shrink-0">⚠️</span>
+                  <span>Notice: Refund records can only be generated once the applicant&apos;s status indicates a rejection.</span>
                 </div>
               )}
 
-              {/* Modern Refund Overview & Action Header */}
-              <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex flex-wrap items-center gap-6">
+              {/* Modern Responsive Refund Overview & Action Card */}
+              <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-slate-100 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                   <div>
+                    <h3 className="font-bold text-slate-800 text-base sm:text-lg flex items-center gap-2">
+                      <ArrowPathRoundedSquareIcon className="w-5 h-5 text-[#1b3b6f] shrink-0" />
+                      Refund Management &amp; Receipts
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Automated 2-step refund disbursement supporting Bank Transfer, Cheque, Cash, and Western Union.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowRefundModal(true)}
+                    disabled={activeRefund?.refund_status === 'paid'}
+                    className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-[#1b3b6f] text-white rounded-xl text-xs sm:text-sm font-bold shadow hover:bg-[#0f2547] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                    title={
+                      activeRefund?.refund_status === 'paid'
+                        ? 'An active paid refund already exists. Cancel/Void it first to issue a new refund.'
+                        : 'Open Automated Refund Receipt Wizard'
+                    }
+                  >
+                    <PlusIcon className="w-4 h-4 shrink-0" />
+                    {activeRefund && activeRefund.refund_status !== 'paid'
+                      ? 'Configure / Update Refund'
+                      : 'Approve & Disburse Refund'}
+                  </button>
+                </div>
+
+                {/* Responsive KPI Tiles */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="bg-slate-50/80 border border-slate-200/70 rounded-xl p-3.5">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       2nd Payment Base (EUR)
                     </p>
-                    <p className="text-lg font-black text-slate-900 font-mono">
+                    <p className="text-lg font-black text-slate-900 font-mono mt-1 tabular-nums">
                       €{secondPayBaseEur.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </p>
                   </div>
-                  <div className="h-8 w-[1px] bg-slate-200 hidden sm:block" />
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+
+                  <div className="bg-emerald-50/60 border border-emerald-200/70 rounded-xl p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700/80">
                       Standard 80% Refundable
                     </p>
-                    <p className="text-lg font-black text-emerald-700 font-mono">
+                    <p className="text-lg font-black text-emerald-700 font-mono mt-1 tabular-nums">
                       €{(secondPayBaseEur * 0.8).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </p>
                   </div>
-                  <div className="h-8 w-[1px] bg-slate-200 hidden sm:block" />
-                  <div>
+
+                  <div className="bg-blue-50/50 border border-blue-200/70 rounded-xl p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700/80">
+                      Active Refund Status
+                    </p>
+                    <div className="mt-1.5">
+                      {activeRefund ? (
+                        <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
+                          activeRefund.refund_status === 'paid'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {activeRefund.refund_status} ({Number(activeRefund.refund_percentage || 80)}%)
+                        </span>
+                      ) : (
+                        <span className="text-xs font-semibold text-slate-500">No Active Refund</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-50/80 border border-slate-200/70 rounded-xl p-3.5">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Supported Methods
                     </p>
-                    <p className="text-xs font-bold text-slate-700 mt-1">
-                      Bank Transfer • Cheque • Cash • Western Union
-                    </p>
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {['Bank', 'Cheque', 'Cash', 'Western Union'].map((lbl) => (
+                        <span key={lbl} className="px-2 py-0.5 bg-white border border-slate-200 rounded-md text-[10px] font-bold text-slate-600">
+                          {lbl}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowRefundModal(true)}
-                  disabled={existingRefunds.length > 0}
-                  className="flex items-center justify-center gap-2 px-5 py-2.5 bg-[#1b3b6f] text-white rounded-xl text-sm font-bold shadow hover:bg-[#0f2547] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
-                  title={existingRefunds.length > 0 ? 'A refund receipt has already been generated' : 'Open Automated Refund Receipt Wizard'}
-                >
-                  <PlusIcon className="w-4 h-4" />
-                  Approve &amp; Disburse Refund
-                </button>
               </div>
 
-              {/* Refunds Table */}
-              <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto w-full">
-                <table className="w-full text-sm whitespace-nowrap min-w-[760px]">
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="md:hidden space-y-3">
+                {existingRefunds.map((refund) => {
+                  const mKey = (refund.refund_method || '').toUpperCase();
+                  const mLabel = methodLabels[mKey] || refund.refund_method || '—';
+                  const isCancelled = refund.refund_status === 'cancelled';
+                  const isPaid = refund.refund_status === 'paid';
+                  return (
+                    <div
+                      key={refund.id}
+                      className={`bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3 ${isCancelled ? 'opacity-65 bg-slate-50/60' : ''}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className={`font-mono text-xs font-black ${isCancelled ? 'line-through text-slate-400' : 'text-slate-800'}`}>
+                            {refund.receipt_number || `REF-${refund.id}`}
+                          </p>
+                          <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                            {refund.refund_date ? new Date(refund.refund_date).toLocaleDateString('en-GB') : '—'}
+                          </p>
+                        </div>
+                        <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold capitalize ${
+                          isPaid
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : isCancelled
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {isCancelled ? 'Cancelled / Void' : refund.refund_status}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 bg-slate-50 rounded-xl p-3 border border-slate-100 text-xs">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Method</span>
+                          <span className="font-bold text-blue-800">{mLabel}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Percentage</span>
+                          <span className="font-mono font-bold text-slate-800">{Number(refund.refund_percentage || 80)}%</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Refund Amount</span>
+                          <span className="font-mono font-bold text-slate-900">
+                            {getCurrencySymbol(refund.currency || 'EUR')}{Number(refund.refund_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })} ({refund.currency || 'EUR'})
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Euro Equivalent</span>
+                          <span className="font-mono font-bold text-emerald-700">
+                            €{Number(refund.euro_amount || refund.refund_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedRefundForPrint(refund);
+                            setActivePreviewRefundId(refund.id);
+                            setShowRefundPrintView(true);
+                          }}
+                          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <PrinterIcon className="w-4 h-4" /> View / Print Receipt
+                        </button>
+                        <ActionMenu
+                          label="Refund actions"
+                          items={[
+                            {
+                              key: 'inspect',
+                              label: embeddedPreviewRefund?.id === refund.id ? 'Viewing in Canvas' : 'Inspect in Canvas',
+                              icon: EyeIcon,
+                              onClick: () => setActivePreviewRefundId(refund.id),
+                            },
+                            !isPaid && !isCancelled
+                              ? {
+                                  key: 'paid',
+                                  label: 'Mark as Paid',
+                                  icon: CheckCircleIcon,
+                                  tone: 'success',
+                                  disabled: markRefundPaidMutation.isPending,
+                                  onClick: () => {
+                                    if (window.confirm('Are you sure you want to mark this refund as Paid? This will send an email to the applicant.')) {
+                                      markRefundPaidMutation.mutate(refund.id);
+                                    }
+                                  },
+                                }
+                              : null,
+                            !isCancelled
+                              ? {
+                                  key: 'cancel',
+                                  label: 'Cancel / Void',
+                                  icon: ArrowPathRoundedSquareIcon,
+                                  tone: 'warning',
+                                  disabled: cancelRefundMutation.isPending,
+                                  onClick: () => {
+                                    const reason = window.prompt(
+                                      isPaid
+                                        ? 'Cancel / Void this PAID refund receipt to preserve audit history and allow issuing a replacement? Optional reason:'
+                                        : 'Cancel / Void this refund record? Optional reason:',
+                                      ''
+                                    );
+                                    if (reason !== null) {
+                                      cancelRefundMutation.mutate({ refundId: refund.id, reason });
+                                    }
+                                  },
+                                }
+                              : null,
+                            !isPaid
+                              ? {
+                                  key: 'delete',
+                                  label: 'Delete Refund',
+                                  icon: TrashIcon,
+                                  tone: 'danger',
+                                  disabled: deleteRefundMutation.isPending,
+                                  onClick: () => {
+                                    if (window.confirm('Are you sure you want to delete this refund record? This action cannot be undone.')) {
+                                      deleteRefundMutation.mutate(refund.id);
+                                    }
+                                  },
+                                }
+                              : null,
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+                {existingRefunds.length === 0 && (
+                  <div className="bg-white rounded-2xl p-8 text-center text-slate-400 text-xs border border-slate-100">
+                    No refund receipts generated yet. Tap &ldquo;Approve &amp; Disburse Refund&rdquo; to launch the 2-step refund wizard.
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop Refunds Table (md+) */}
+              <div className="hidden md:block bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto w-full">
+                <table className="w-full text-sm whitespace-nowrap">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-100">
                       {['Receipt No.', 'Refund Date', 'Method', 'Percentage', 'Refund Amount', 'Euro Equivalent (€)', 'Status', 'Actions'].map((h) => (
@@ -1579,9 +1771,11 @@ export default function ApplicantDetailPage() {
                     {existingRefunds.map((refund) => {
                       const mKey = (refund.refund_method || '').toUpperCase();
                       const mLabel = methodLabels[mKey] || refund.refund_method || '—';
+                      const isCancelled = refund.refund_status === 'cancelled';
+                      const isPaid = refund.refund_status === 'paid';
                       return (
-                        <tr key={refund.id} className="hover:bg-slate-50/50">
-                          <td className="px-5 py-4 font-mono text-xs font-bold text-slate-700">
+                        <tr key={refund.id} className={`hover:bg-slate-50/50 ${isCancelled ? 'opacity-60 bg-slate-50/40' : ''}`}>
+                          <td className={`px-5 py-4 font-mono text-xs font-bold ${isCancelled ? 'line-through text-slate-400' : 'text-slate-700'}`}>
                             {refund.receipt_number || `REF-${refund.id}`}
                           </td>
                           <td className="px-5 py-4 font-mono text-xs text-slate-600">
@@ -1604,28 +1798,17 @@ export default function ApplicantDetailPage() {
                           </td>
                           <td className="px-5 py-4">
                             <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
-                              refund.refund_status === 'paid'
+                              isPaid
                                 ? 'bg-emerald-100 text-emerald-800'
+                                : isCancelled
+                                ? 'bg-rose-100 text-rose-700'
                                 : 'bg-amber-100 text-amber-800'
                             }`}>
-                              {refund.refund_status}
+                              {isCancelled ? 'Cancelled / Void' : refund.refund_status}
                             </span>
                           </td>
                           <td className="px-5 py-4">
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setActivePreviewRefundId(refund.id)}
-                                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                                  embeddedPreviewRefund?.id === refund.id
-                                    ? 'bg-slate-800 text-white'
-                                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                                }`}
-                                title="Inspect refund receipt in live viewer below"
-                              >
-                                <EyeIcon className="w-3.5 h-3.5" />
-                                {embeddedPreviewRefund?.id === refund.id ? 'Viewing' : 'Inspect'}
-                              </button>
+                            <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1638,33 +1821,65 @@ export default function ApplicantDetailPage() {
                               >
                                 <PrinterIcon className="w-4 h-4" /> Receipt
                               </button>
-                              {refund.refund_status !== 'paid' && refund.refund_status !== 'cancelled' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (window.confirm('Are you sure you want to mark this refund as Paid? This will send an email to the applicant.')) {
-                                      markRefundPaidMutation.mutate(refund.id);
-                                    }
-                                  }}
-                                  disabled={markRefundPaidMutation.isPending}
-                                  className="px-3 py-1.5 bg-emerald-50 text-emerald-700 font-bold rounded-lg text-xs hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
-                                >
-                                  Mark as Paid
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (window.confirm('Are you sure you want to delete this refund receipt? This action cannot be undone.')) {
-                                    deleteRefundMutation.mutate(refund.id);
-                                  }
-                                }}
-                                disabled={deleteRefundMutation.isPending}
-                                className="p-1.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
-                                title="Delete Refund"
-                              >
-                                <TrashIcon className="w-4 h-4" />
-                              </button>
+                              <ActionMenu
+                                label="Refund actions"
+                                items={[
+                                  {
+                                    key: 'inspect',
+                                    label: embeddedPreviewRefund?.id === refund.id ? 'Viewing in Canvas' : 'Inspect in Canvas',
+                                    icon: EyeIcon,
+                                    onClick: () => setActivePreviewRefundId(refund.id),
+                                  },
+                                  !isPaid && !isCancelled
+                                    ? {
+                                        key: 'paid',
+                                        label: 'Mark as Paid',
+                                        icon: CheckCircleIcon,
+                                        tone: 'success',
+                                        disabled: markRefundPaidMutation.isPending,
+                                        onClick: () => {
+                                          if (window.confirm('Are you sure you want to mark this refund as Paid? This will send an email to the applicant.')) {
+                                            markRefundPaidMutation.mutate(refund.id);
+                                          }
+                                        },
+                                      }
+                                    : null,
+                                  !isCancelled
+                                    ? {
+                                        key: 'cancel',
+                                        label: 'Cancel / Void',
+                                        icon: ArrowPathRoundedSquareIcon,
+                                        tone: 'warning',
+                                        disabled: cancelRefundMutation.isPending,
+                                        onClick: () => {
+                                          const reason = window.prompt(
+                                            isPaid
+                                              ? 'Cancel / Void this PAID refund receipt to preserve audit history and allow issuing a replacement? Optional reason:'
+                                              : 'Cancel / Void this refund record? Optional reason:',
+                                            ''
+                                          );
+                                          if (reason !== null) {
+                                            cancelRefundMutation.mutate({ refundId: refund.id, reason });
+                                          }
+                                        },
+                                      }
+                                    : null,
+                                  !isPaid
+                                    ? {
+                                        key: 'delete',
+                                        label: 'Delete Refund',
+                                        icon: TrashIcon,
+                                        tone: 'danger',
+                                        disabled: deleteRefundMutation.isPending,
+                                        onClick: () => {
+                                          if (window.confirm('Are you sure you want to delete this refund record? This action cannot be undone.')) {
+                                            deleteRefundMutation.mutate(refund.id);
+                                          }
+                                        },
+                                      }
+                                    : null,
+                                ]}
+                              />
                             </div>
                           </td>
                         </tr>
@@ -1715,12 +1930,12 @@ export default function ApplicantDetailPage() {
         })()}
 
         {activeTab === 'agreements' && (
-          <div className="bg-white rounded-2xl p-6 border border-slate-100 space-y-6">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-100 shadow-sm space-y-5 sm:space-y-6">
             {!((hasInitial && hasSecond) || isPaymentComplete) ? (
-              <div className="flex flex-col items-center justify-center py-12 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300">
-                <DocumentTextIcon className="w-16 h-16 text-slate-300 mb-4" />
-                <h3 className="font-bold text-slate-700 text-lg">Agreement Locked</h3>
-                <p className="text-slate-500 text-sm mt-2 max-w-md">
+              <div className="flex flex-col items-center justify-center py-12 px-4 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300">
+                <DocumentTextIcon className="w-14 h-14 text-slate-300 mb-3" />
+                <h3 className="font-bold text-slate-700 text-base sm:text-lg">Agreement Locked</h3>
+                <p className="text-slate-500 text-xs sm:text-sm mt-2 max-w-md">
                   Agreement generation is locked until the 2nd payment is completed.
                   Please collect the 2nd payment installment to unlock all agreement documents.
                 </p>
@@ -1728,121 +1943,123 @@ export default function ApplicantDetailPage() {
             ) : (
               <>
                 {/* Header & Main Print Action */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-                  <div>
-                    <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
-                      <DocumentCheckIcon className="w-6 h-6 text-blue-600" />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-slate-800 text-base sm:text-lg flex items-center gap-2">
+                      <DocumentCheckIcon className="w-6 h-6 text-blue-600 shrink-0" />
                       Applicant Agreements Dossier
                     </h3>
-                    <p className="text-slate-500 text-sm mt-0.5">
-                      Review and print complete legal agreements for <span className="font-semibold text-slate-700">{applicant?.full_name}</span>. Documents are structured by agreement across standard A4 paper.
+                    <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
+                      Review and print complete legal agreements for <span className="font-semibold text-slate-700">{applicant?.full_name}</span> across standard A4 paper.
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={() => handlePrint('all')}
-                      className="flex items-center gap-2 px-5 py-2.5 bg-blue-700 text-white rounded-xl text-sm font-semibold shadow hover:bg-blue-800 transition-colors shrink-0"
-                    >
-                      <PrinterIcon className="w-4 h-4" />
-                      Print All Agreements (Dossier Package)
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handlePrint('all')}
+                    className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow hover:bg-blue-800 transition-colors shrink-0 cursor-pointer"
+                  >
+                    <PrinterIcon className="w-4 h-4 shrink-0" />
+                    Print All Agreements (Dossier)
+                  </button>
                 </div>
 
-                {/* Bengali Language Toggle & Layout Mode Notice */}
-                <div className="p-4 bg-gradient-to-r from-amber-50/90 via-orange-50/50 to-amber-50/80 border border-amber-200/80 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <label className="flex items-center gap-3 cursor-pointer select-none">
-                    <div className="relative">
-                      <input
-                        type="checkbox"
-                        checked={showBengali}
-                        onChange={(e) => setShowBengali(e.target.checked)}
-                        className="sr-only"
-                      />
-                      <div className={`w-11 h-6 rounded-full transition-colors ${showBengali ? 'bg-amber-500' : 'bg-slate-300'}`}>
-                        <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${showBengali ? 'translate-x-5' : 'translate-x-0'}`} />
+                {/* Responsive Settings Row: Language Toggle + Custom Print Settings */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                  {/* Bengali Language Toggle */}
+                  <div className="xl:col-span-6 p-4 bg-gradient-to-r from-amber-50/90 via-orange-50/50 to-amber-50/80 border border-amber-200/80 rounded-xl flex flex-col justify-between gap-3">
+                    <label className="flex items-start sm:items-center gap-3 cursor-pointer select-none">
+                      <div className="relative shrink-0 mt-0.5 sm:mt-0">
+                        <input
+                          type="checkbox"
+                          checked={showBengali}
+                          onChange={(e) => setShowBengali(e.target.checked)}
+                          className="sr-only"
+                        />
+                        <div className={`w-11 h-6 rounded-full transition-colors ${showBengali ? 'bg-amber-500' : 'bg-slate-300'}`}>
+                          <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${showBengali ? 'translate-x-5' : 'translate-x-0'}`} />
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-800 text-xs sm:text-sm flex flex-wrap items-center gap-2">
+                          Include Bengali (বাংলা)
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${showBengali ? 'bg-amber-200 text-amber-800' : 'bg-slate-200 text-slate-600'}`}>
+                            {showBengali ? 'Trilingual (EN + AR + BN)' : 'Bilingual (EN + AR)'}
+                          </span>
+                        </p>
+                        <p className="text-slate-600 text-[11px] sm:text-xs mt-0.5 leading-relaxed">
+                          {showBengali
+                            ? 'ON — Side-by-side Arabic & Bengali columns with balanced A4 pagination.'
+                            : 'OFF — English top, full-width Arabic bottom with clean RTL justification.'}
+                        </p>
+                      </div>
+                    </label>
+                    <div className="text-[11px] text-amber-900/80 bg-white/75 px-3 py-1.5 rounded-lg border border-amber-200/60 flex items-center gap-2">
+                      <span>📄</span>
+                      <span>Multi-page contracts auto-paginate across A4 sheets with sentence-justified splits.</span>
+                    </div>
+                  </div>
+
+                  {/* Agreement Print Customization: Reference No & Date */}
+                  <div className="xl:col-span-6 p-4 bg-slate-50/70 border border-slate-200 rounded-xl flex flex-col justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <div className="p-2 bg-blue-50 text-blue-600 rounded-lg shrink-0 border border-blue-100">
+                        <PencilSquareIcon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide flex flex-wrap items-center gap-2">
+                          Generous Agreement Print Settings
+                          <span className="text-[10px] font-normal lowercase text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded">customizable</span>
+                        </h4>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Reference No displays on generous templates only. Date defaults to today.
+                        </p>
                       </div>
                     </div>
-                    <div>
-                      <p className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                        Include Bengali (বাংলা)
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${showBengali ? 'bg-amber-200 text-amber-800' : 'bg-slate-200 text-slate-600'}`}>
-                          {showBengali ? 'Trilingual Mode (EN + AR + BN)' : 'Bilingual Mode (EN + AR)'}
-                        </span>
-                      </p>
-                      <p className="text-slate-600 text-xs mt-0.5">
-                        {showBengali
-                          ? 'ON — Side-by-side Arabic & Bengali columns with generous line-heights, balanced margins, and justified text.'
-                          : 'OFF — English top, full-width Arabic bottom with clean RTL justification.'}
-                      </p>
-                    </div>
-                  </label>
-                  <div className="text-xs text-amber-900/80 bg-white/70 px-3.5 py-2 rounded-lg border border-amber-200/60 shadow-sm flex items-center gap-2">
-                    <span>📄</span>
-                    <span>Multi-page contracts auto-paginate across A4 sheets with sentence-justified page splits.</span>
-                  </div>
-                </div>
 
-                {/* Agreement Print Customization: Reference No & Date */}
-                <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-blue-50 text-blue-600 rounded-lg shrink-0">
-                      <PencilSquareIcon className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-2">
-                        Generous Agreement Print Settings
-                        <span className="text-[10px] font-normal lowercase text-slate-400 bg-slate-100 px-2 py-0.5 rounded">customizable</span>
-                      </h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Reference No displays on generous templates only (leave blank if not needed). Date defaults to current date.
-                      </p>
-                    </div>
-                  </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-slate-200">
+                        <label className="text-[11px] font-bold text-slate-600 shrink-0">
+                          Ref No:
+                        </label>
+                        <input
+                          type="text"
+                          value={agreementRefNo}
+                          onChange={(e) => setAgreementRefNo(e.target.value)}
+                          placeholder="Optional..."
+                          className="w-full min-w-0 px-2 py-1 text-xs font-mono font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        />
+                      </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
-                      <label className="text-[11px] font-bold text-slate-600 shrink-0">
-                        Reference No:
-                      </label>
-                      <input
-                        type="text"
-                        value={agreementRefNo}
-                        onChange={(e) => setAgreementRefNo(e.target.value)}
-                        placeholder="Leave blank or type..."
-                        className="px-2 py-1 text-xs font-mono font-bold text-slate-900 bg-white border border-slate-200 rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none w-36"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
-                      <label className="text-[11px] font-bold text-slate-600 shrink-0">
-                        Date:
-                      </label>
-                      <input
-                        type="text"
-                        value={agreementDate}
-                        onChange={(e) => setAgreementDate(e.target.value)}
-                        placeholder={new Date().toLocaleDateString('en-GB')}
-                        className="px-2 py-1 text-xs font-mono font-medium text-slate-900 bg-white border border-slate-200 rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none w-28"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setAgreementDate(new Date().toLocaleDateString('en-GB'))}
-                        className="text-[10px] text-blue-600 hover:text-blue-800 font-bold underline cursor-pointer"
-                        title="Set to today's date"
-                      >
-                        Today
-                      </button>
-                      {agreementDate && (
+                      <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-lg border border-slate-200">
+                        <label className="text-[11px] font-bold text-slate-600 shrink-0">
+                          Date:
+                        </label>
+                        <input
+                          type="text"
+                          value={agreementDate}
+                          onChange={(e) => setAgreementDate(e.target.value)}
+                          placeholder={new Date().toLocaleDateString('en-GB')}
+                          className="w-full min-w-0 px-2 py-1 text-xs font-mono font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        />
                         <button
                           type="button"
-                          onClick={() => setAgreementDate('')}
-                          className="text-[10px] text-slate-400 hover:text-slate-600 font-bold cursor-pointer"
-                          title="Clear custom date (will use current date)"
+                          onClick={() => setAgreementDate(new Date().toLocaleDateString('en-GB'))}
+                          className="text-[10px] text-blue-600 hover:text-blue-800 font-bold underline cursor-pointer shrink-0"
+                          title="Set to today's date"
                         >
-                          Clear
+                          Today
                         </button>
-                      )}
+                        {agreementDate && (
+                          <button
+                            type="button"
+                            onClick={() => setAgreementDate('')}
+                            className="text-[10px] text-slate-400 hover:text-slate-600 font-bold cursor-pointer shrink-0"
+                            title="Clear custom date"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1976,29 +2193,30 @@ export default function ApplicantDetailPage() {
                         })}
                       </div>
 
-                      {/* Embedded Live Multi-Page Letter Document Canvas */}
-                      <div className="rounded-2xl border border-slate-300 bg-slate-900 shadow-xl overflow-hidden mt-8">
-                        {/* Canvas Header & Toolbar */}
-                        <div className="px-5 py-3.5 bg-slate-800/90 border-b border-slate-700 flex flex-wrap items-center justify-between gap-4">
-                          <div className="flex items-center gap-3">
-                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                            <div>
+                      {/* Embedded Live Multi-Page A4 Document Canvas */}
+                      <div className="rounded-2xl border border-slate-300 bg-slate-900 shadow-xl overflow-hidden mt-6">
+                        {/* Responsive Canvas Header & Toolbar */}
+                        <div className="px-4 sm:px-5 py-3 bg-slate-800/95 border-b border-slate-700 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                            <div className="min-w-0">
                               <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
-                                Live Agreement Preview Canvas
+                                Live Agreement Preview Canvas (A4)
                               </div>
-                              <h4 className="font-bold text-white text-sm">
+                              <h4 className="font-bold text-white text-sm truncate">
                                 {currentActiveDoc?.title}
                               </h4>
                             </div>
                           </div>
 
-                          {/* Quick Document Pills Selector */}
-                          <div className="flex flex-wrap items-center gap-1.5 bg-slate-900/80 p-1 rounded-xl border border-slate-700/80">
+                          {/* Quick Document Pills Selector (horizontally scrollable on small screens) */}
+                          <div className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/80 overflow-x-auto max-w-full">
                             {agreementDocs.map((doc) => (
                               <button
                                 key={doc.id}
+                                type="button"
                                 onClick={() => setSelectedAgreementDoc(doc.type)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                                   selectedAgreementDoc === doc.type
                                     ? 'bg-blue-600 text-white shadow-sm'
                                     : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -2009,35 +2227,65 @@ export default function ApplicantDetailPage() {
                             ))}
                           </div>
 
-                          {/* Zoom & Action Controls */}
-                          <div className="flex items-center gap-2">
-                            <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5 text-xs text-slate-300">
+                          {/* Smooth Zoom & Action Controls */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center bg-slate-900 border border-slate-700 rounded-xl p-0.5 text-xs text-slate-300 shadow-inner">
                               <button
-                                onClick={() => setAgreementPreviewScale(0.60)}
-                                className={`px-2 py-1 rounded ${agreementPreviewScale === 0.60 ? 'bg-slate-700 text-white font-bold' : 'hover:text-white'}`}
-                                title="Fit preview width"
+                                type="button"
+                                onClick={() => setAgreementPreviewScale((s) => Math.max(0.4, Math.round((s - 0.1) * 100) / 100))}
+                                disabled={agreementPreviewScale <= 0.4}
+                                className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-white disabled:opacity-35 cursor-pointer"
+                                title="Zoom Out (-10%)"
                               >
-                                60%
+                                <MagnifyingGlassMinusIcon className="w-4 h-4" />
                               </button>
+
+                              <div className="hidden md:flex items-center gap-0.5 px-1">
+                                {[0.5, 0.75, 1, 1.25, 1.5].map((preset) => {
+                                  const pct = Math.round(preset * 100);
+                                  const isActive = Math.abs(agreementPreviewScale - preset) < 0.02;
+                                  return (
+                                    <button
+                                      key={pct}
+                                      type="button"
+                                      onClick={() => setAgreementPreviewScale(preset)}
+                                      className={`px-2 py-1 rounded-lg text-[11px] transition-all cursor-pointer ${
+                                        isActive
+                                          ? 'bg-blue-600 text-white font-bold'
+                                          : 'text-slate-300 hover:text-white hover:bg-slate-800 font-medium'
+                                      }`}
+                                      title={`Set zoom to ${pct}%`}
+                                    >
+                                      {pct}%
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
                               <button
+                                type="button"
+                                onClick={() => setAgreementPreviewScale((s) => Math.min(2.0, Math.round((s + 0.1) * 100) / 100))}
+                                disabled={agreementPreviewScale >= 2.0}
+                                className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-white disabled:opacity-35 cursor-pointer"
+                                title="Zoom In (+10%)"
+                              >
+                                <MagnifyingGlassPlusIcon className="w-4 h-4" />
+                              </button>
+
+                              <button
+                                type="button"
                                 onClick={() => setAgreementPreviewScale(0.75)}
-                                className={`px-2 py-1 rounded ${agreementPreviewScale === 0.75 ? 'bg-slate-700 text-white font-bold' : 'hover:text-white'}`}
-                                title="Default balanced preview"
+                                className="ml-0.5 px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-mono text-[11px] font-bold border-l border-slate-700 cursor-pointer"
+                                title="Reset zoom"
                               >
-                                75%
-                              </button>
-                              <button
-                                onClick={() => setAgreementPreviewScale(1.0)}
-                                className={`px-2 py-1 rounded ${agreementPreviewScale === 1.0 ? 'bg-slate-700 text-white font-bold' : 'hover:text-white'}`}
-                                title="100% full scale A4 paper"
-                              >
-                                100%
+                                {Math.round(agreementPreviewScale * 100)}%
                               </button>
                             </div>
 
                             <button
+                              type="button"
                               onClick={() => handlePrint(selectedAgreementDoc)}
-                              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-bold hover:bg-blue-500 shadow transition-colors"
+                              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-bold hover:bg-blue-500 shadow transition-colors cursor-pointer"
                             >
                               <PrinterIcon className="w-4 h-4" />
                               Print / PDF
@@ -2045,11 +2293,11 @@ export default function ApplicantDetailPage() {
                           </div>
                         </div>
 
-                        {/* Letter Pages Viewport */}
-                        <div className="p-4 sm:p-8 bg-slate-800 overflow-x-auto flex justify-center min-h-[600px]">
+                        {/* A4 Pages Viewport (safe horizontal scroll on small viewports) */}
+                        <div className="p-3 sm:p-8 bg-slate-800 overflow-x-auto flex justify-start sm:justify-center min-h-[420px] sm:min-h-[600px]">
                           <div
-                            style={{ zoom: agreementPreviewScale }}
-                            className="flex flex-col items-center w-full transition-transform"
+                            style={{ zoom: agreementPreviewScale, transition: 'zoom 150ms ease-out' }}
+                            className="inline-flex flex-col items-center"
                           >
                             <AgreementPrintView
                               applicant={applicant}

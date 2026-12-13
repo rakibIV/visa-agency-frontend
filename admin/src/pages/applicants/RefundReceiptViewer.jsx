@@ -21,6 +21,14 @@ const METHOD_LABELS = {
   WESTERN_UNION: 'Western Union',
 };
 
+const getResponsiveDefaultScale = (fullscreen) => {
+  if (typeof window === 'undefined') return fullscreen ? 0.9 : 0.75;
+  const w = window.innerWidth;
+  if (w < 640) return fullscreen ? 0.45 : 0.4;
+  if (w < 1024) return fullscreen ? 0.72 : 0.62;
+  return fullscreen ? 0.9 : 0.75;
+};
+
 export default function RefundReceiptViewer({
   applicant,
   refund,
@@ -33,10 +41,10 @@ export default function RefundReceiptViewer({
   onOpenFullscreen,
   isFullscreen = false,
 }) {
-  const [scale, setScale] = useState(isFullscreen ? 0.9 : 0.75);
+  const [scale, setScale] = useState(() => getResponsiveDefaultScale(isFullscreen));
 
   useEffect(() => {
-    setScale(isFullscreen ? 0.9 : 0.75);
+    setScale(getResponsiveDefaultScale(isFullscreen));
   }, [isFullscreen]);
 
   if (!refund) return null;
@@ -204,8 +212,8 @@ export default function RefundReceiptViewer({
 
   const viewport = (
     <div
-      className={`bg-slate-800 overflow-auto flex justify-center items-start ${
-        isFullscreen ? 'flex-1 p-6 sm:p-10' : 'p-4 sm:p-8 min-h-[560px]'
+      className={`bg-slate-800 overflow-auto flex justify-start sm:justify-center items-start ${
+        isFullscreen ? 'flex-1 p-3 sm:p-8' : 'p-3 sm:p-6 min-h-[380px] sm:min-h-[540px]'
       }`}
     >
       <div

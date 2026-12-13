@@ -197,11 +197,11 @@ export default function ReceiptPrintView({ applicant, payment, companyInfo, curr
           {/* Corporate Navy & Gold Top Bar */}
           <div className="h-[5px] w-full bg-gradient-to-r from-[#0f2547] via-[#1b3b6f] to-[#c9972c] shrink-0 relative z-20" />
 
-          {/* Subtle Top-Right Decorative Accent */}
+          {/* Subtle Top-Right Decorative Accent — flush to very corner */}
           <img
             src={topIllustration}
             alt=""
-            className="absolute top-[5px] right-0 w-40 opacity-[0.14] pointer-events-none z-[1]"
+            className="absolute top-0 right-0 m-0 p-0 w-40 opacity-[0.14] pointer-events-none z-[1]"
           />
 
           {/* Subtle Centered Watermark Behind All Content */}

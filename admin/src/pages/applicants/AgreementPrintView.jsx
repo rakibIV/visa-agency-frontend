@@ -220,9 +220,9 @@ export default function AgreementPrintView({
   const template1Clauses = getVisibleClauses(template1);
   const template1Pages = paginateA4Clauses(template1Clauses, {
     showBengali,
-    firstPageHeaderHeight: 192, // DocumentHeader (~132px) + 2nd Installment summary bar (~60px)
-    continuedHeaderHeight: 42,
-    perPageFooterHeight: 64, // Compact SignatureBlock on each page
+    firstPageHeaderHeight: 162, // Compact DocumentHeader (~118px) + 2nd Installment bar (~44px)
+    continuedHeaderHeight: 36,
+    perPageFooterHeight: 54, // Compact SignatureBlock on each page
     hasBottomSection: false,
   });
 
@@ -616,10 +616,11 @@ export default function AgreementPrintView({
           const t2Pages = paginateA4Clauses(template2Clauses, {
             showBengali,
             hasTopLogos: false,
-            firstPageHeaderHeight: 138,
+            firstPageHeaderHeight: 118,
+            continuedHeaderHeight: 36,
             detailsText: template2?.body || template2?.details || "الشروط والأحكام العامة | সাধারণ শর্তাবলী",
             hasBottomSection: true,
-            bottomSectionHeight: 72,
+            bottomSectionHeight: 58,
           });
           const totalT2Pages = t2Pages.length;
 

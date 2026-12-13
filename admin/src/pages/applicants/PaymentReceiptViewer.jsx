@@ -223,8 +223,8 @@ export default function PaymentReceiptViewer({
 
   const viewport = (
     <div
-      className={`bg-slate-800 overflow-auto flex justify-center items-start ${
-        isFullscreen ? 'flex-1 p-6 sm:p-10' : 'p-4 sm:p-8 min-h-[420px]'
+      className={`bg-slate-800 overflow-auto flex justify-start sm:justify-center items-start ${
+        isFullscreen ? 'flex-1 p-3 sm:p-10' : 'p-3 sm:p-8 min-h-[340px] sm:min-h-[420px]'
       }`}
     >
       <div
