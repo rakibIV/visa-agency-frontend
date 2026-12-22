@@ -5,6 +5,7 @@ import {
   ArrowLeftIcon, ChevronUpIcon, ChevronDownIcon, DocumentTextIcon, SparklesIcon 
 } from '@heroicons/react/24/outline';
 import api from '../../api/client';
+import toast from 'react-hot-toast';
 import { TEMPLATE_VARIABLES_CONFIG } from '../../utils/templateVariables';
 
 function Modal({ title, onClose, children }) {
@@ -117,11 +118,39 @@ export default function AgreementTemplatesConfig() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries(['agreement-templates']);
+      toast.success('Agreement template saved successfully!');
       setActiveView('list');
     },
     onError: (err) => {
-      alert("Error saving template: " + (err.response?.data ? JSON.stringify(err.response.data) : err.message));
+      toast.error('Error saving template: ' + (err.response?.data ? JSON.stringify(err.response.data) : err.message));
     }
+  });
+
+  const saveSingleClauseMutation = useMutation({
+    mutationFn: ({ templateId, clauseId, payload }) => {
+      if (clauseId) {
+        return api.patch(`/agreement-templates/${templateId}/clauses/${clauseId}/`, payload);
+      }
+      return api.post(`/agreement-templates/${templateId}/clauses/`, payload);
+    },
+    onSuccess: (res, variables) => {
+      const saved = res.data;
+      setClauses((prev) => {
+        const updated = [...prev];
+        if (variables.index === 'new') {
+          updated.push(saved);
+        } else {
+          updated[variables.index] = saved;
+        }
+        return updated;
+      });
+      queryClient.invalidateQueries(['agreement-templates']);
+      toast.success('Clause saved successfully!');
+      setShowClauseModal(false);
+    },
+    onError: (err) => {
+      toast.error('Failed to save clause: ' + (err.response?.data?.detail || JSON.stringify(err.response?.data) || err.message));
+    },
   });
 
   const deleteMutation = useMutation({
@@ -159,12 +188,32 @@ export default function AgreementTemplatesConfig() {
     setActiveView('form');
   };
 
+  const sanitizeClausePayload = (c, clauseNumber, templateId = null) => {
+    const cleanCountries = (c.countries || [])
+      .map((item) => (typeof item === 'object' ? item?.id : item))
+      .filter((v) => v !== null && v !== undefined && v !== '');
+    const payload = {
+      clause_number: clauseNumber,
+      title_en: c.title_en || '',
+      title_ar: c.title_ar || '',
+      title_bn: c.title_bn || '',
+      body_en: c.body_en || '',
+      body_ar: c.body_ar || '',
+      body_bn: c.body_bn || '',
+      visibility_mode: c.visibility_mode || 'ALL',
+      countries: cleanCountries,
+      is_active: c.is_active !== false,
+    };
+    if (templateId) payload.template = templateId;
+    return payload;
+  };
+
   const handleSaveTemplate = () => {
     saveMutation.mutate({
       title: templateName,
       body: templateDetails,
       sequence: parseInt(templateSequence, 10) || 1,
-      clauses: clauses.map((c, i) => ({ ...c, clause_number: i + 1 })) // Auto-number based on order
+      clauses: clauses.map((c, i) => sanitizeClausePayload(c, i + 1)),
     });
   };
 
@@ -179,6 +228,22 @@ export default function AgreementTemplatesConfig() {
   };
 
   const saveClause = () => {
+    // If editing an existing saved template, persist the single clause immediately to the database
+    if (currentTemplate?.id) {
+      const clauseNum =
+        editingClauseIndex === 'new'
+          ? clauses.length + 1
+          : (clauseForm.clause_number || editingClauseIndex + 1);
+      saveSingleClauseMutation.mutate({
+        templateId: currentTemplate.id,
+        clauseId: editingClauseIndex === 'new' ? null : clauseForm.id,
+        index: editingClauseIndex,
+        payload: sanitizeClausePayload(clauseForm, clauseNum, currentTemplate.id),
+      });
+      return;
+    }
+
+    // For brand-new unsaved template, update local state until template is created
     const updatedClauses = [...clauses];
     if (editingClauseIndex === 'new') {
       updatedClauses.push(clauseForm);
@@ -447,8 +512,10 @@ export default function AgreementTemplatesConfig() {
               )}
 
               <div className="flex justify-end gap-3 pt-6 border-t border-slate-100 mt-6">
-                <button onClick={() => setShowClauseModal(false)} className="px-6 py-2.5 font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-all">Cancel</button>
-                <button onClick={saveClause} className="px-6 py-2.5 font-bold bg-blue-600 text-white hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-500/20 rounded-xl transition-all">Save Clause</button>
+                <button type="button" onClick={() => setShowClauseModal(false)} className="px-6 py-2.5 font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-all cursor-pointer">Cancel</button>
+                <button type="button" disabled={saveSingleClauseMutation.isPending} onClick={saveClause} className="px-6 py-2.5 font-bold bg-blue-600 text-white hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-500/20 rounded-xl transition-all disabled:opacity-50 cursor-pointer">
+                  {saveSingleClauseMutation.isPending ? 'Saving...' : 'Save Clause'}
+                </button>
               </div>
             </div>
           </Modal>

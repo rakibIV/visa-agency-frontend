@@ -351,27 +351,7 @@ export function paginateA4Clauses(clauses, {
     const maxBudget = USABLE_PAGE_CAPACITY - headerH - reservedFooter;
 
     if (currentPageClauses.length > 0 && (currentHeight + cH > maxBudget)) {
-      const spaceLeft = maxBudget - currentHeight;
-
-      // If meaningful space remains on the A4 page (>= 65px) and the clause can split cleanly:
-      if (spaceLeft >= 65 && cH > spaceLeft) {
-        const ratio = Math.min(0.88, Math.max(0.2, (spaceLeft - 18) / cH));
-        const [part1, part2, canSplit] = splitClauseForPagination(clause, ratio);
-
-        if (canSplit) {
-          const h1 = estimateClauseHeight(part1);
-          if (currentHeight + h1 <= maxBudget) {
-            currentPageClauses.push(part1);
-            pages.push(currentPageClauses);
-            currentPageClauses = [part2];
-            currentHeight = estimateClauseHeight(part2);
-            pageIdx++;
-            continue;
-          }
-        }
-      }
-
-      // Current page is optimally full — commit it and start next A4 page
+      // Never split a clause in half across pages — move the entire clause intact to the next A4 page
       pages.push(currentPageClauses);
       currentPageClauses = [clause];
       currentHeight = cH;

@@ -699,9 +699,9 @@ export default function ExtraTemplateConfig() {
     const hasContinuation = Boolean(clause.has_continuation);
 
     return (
-      <div className="mb-2.5 flex gap-3.5 break-inside-avoid">
-        <div className="w-6 shrink-0 flex justify-center pt-0.5">
-          <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border ${
+      <div className="mb-1.5 flex gap-2.5 break-inside-avoid">
+        <div className="w-5 shrink-0 flex justify-center pt-0.5">
+          <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[9.5px] font-bold border ${
             isContinuation 
               ? 'bg-amber-50 text-amber-700 border-amber-300' 
               : 'bg-slate-100 text-slate-700 border-slate-300'
@@ -709,53 +709,52 @@ export default function ExtraTemplateConfig() {
             {clause.clause_number}
           </div>
         </div>
-        <div className="flex-1 space-y-1 min-w-0">
+        <div className="flex-1 space-y-0.5 min-w-0">
           {(clause.title_en || clause.title_ar || clause.title_bn) && (
             <div className="flex justify-between items-end border-b border-slate-100 pb-0.5 mb-0.5">
-              <h4 className="font-bold text-slate-800 text-sm uppercase tracking-wide font-serif flex items-center gap-2">
+              <h4 className="font-bold text-slate-800 text-[12.5px] uppercase tracking-wide font-serif flex items-center gap-2 leading-tight">
                 <span>{renderPreviewTemplateContent(clause.title_en || clause.title_ar || clause.title_bn)}</span>
                 {isContinuation && (
-                  <span className="text-[10px] font-sans font-medium text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 lowercase">
+                  <span className="text-[9.5px] font-sans font-medium text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 lowercase">
                     (continued)
                   </span>
                 )}
               </h4>
-              <h4 className="font-bold text-slate-700 text-[11px]">
+              <h4 className="font-bold text-slate-700 text-[10.5px] leading-tight">
                 {renderPreviewTemplateContent(clause.title_ar)}{showBengali && clause.title_bn ? ` | ${renderPreviewTemplateContent(clause.title_bn)}` : ''}
               </h4>
             </div>
           )}
-          <div className="grid grid-cols-1 gap-1.5">
+          <div className="grid grid-cols-1 gap-0.5">
             {clause.body_en && (
               <p
-                className="text-slate-700 text-xs leading-relaxed font-serif text-justify whitespace-pre-line break-words"
+                className="text-slate-700 text-[11.5px] leading-[1.38] font-serif text-justify whitespace-pre-line break-words"
                 style={{ textJustify: 'inter-word' }}
               >
                 {renderPreviewTemplateContent(clause.body_en)}
-                {hasContinuation && (
-                  <span className="text-slate-400 font-sans text-[10px] italic ml-1">... [Continues on next page]</span>
-                )}
               </p>
             )}
-            <div className={showBengali && clause.body_bn ? 'grid grid-cols-2 gap-5 pt-0.5' : 'pt-0.5'}>
-              {showBengali && clause.body_bn && (
-                <p
-                  className="text-slate-600 text-[11px] leading-[1.65] font-sans text-justify whitespace-pre-line break-words"
-                  style={{ textJustify: 'inter-word' }}
-                >
-                  {renderPreviewTemplateContent(clause.body_bn)}
-                </p>
-              )}
-              {clause.body_ar && (
-                <p
-                  className={`text-slate-800 text-[11px] leading-[1.65] font-sans text-justify whitespace-pre-line break-words ${showBengali && clause.body_bn ? '' : 'w-full'}`}
-                  dir="rtl"
-                  style={{ textJustify: 'inter-word' }}
-                >
-                  {renderPreviewTemplateContent(clause.body_ar)}
-                </p>
-              )}
-            </div>
+            {(clause.body_ar || (showBengali && clause.body_bn)) && (
+              <div className={showBengali && clause.body_bn && clause.body_ar ? 'grid grid-cols-2 gap-4 pt-0.5' : 'pt-0.5'}>
+                {showBengali && clause.body_bn && (
+                  <p
+                    className="text-slate-600 text-[10.5px] leading-[1.42] font-sans text-justify whitespace-pre-line break-words"
+                    style={{ textJustify: 'inter-word' }}
+                  >
+                    {renderPreviewTemplateContent(clause.body_bn)}
+                  </p>
+                )}
+                {clause.body_ar && (
+                  <p
+                    className="text-slate-800 text-[10.5px] leading-[1.42] font-sans text-justify whitespace-pre-line break-words w-full"
+                    dir="rtl"
+                    style={{ textJustify: 'inter-word' }}
+                  >
+                    {renderPreviewTemplateContent(clause.body_ar)}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -881,7 +880,7 @@ export default function ExtraTemplateConfig() {
             )}
 
             {/* Clauses List */}
-            <div className="space-y-2 mt-2">
+            <div className="mt-1.5">
               {pageClauses.map((clause) => (
                 <ClauseBlock
                   key={clause.id || clause.clause_number}
@@ -899,7 +898,7 @@ export default function ExtraTemplateConfig() {
 
           {/* LAST PAGE ONLY: Bottom Signature & Company Logo */}
           {isLastPage && (
-            <div className="pt-3 border-t border-slate-300 mt-4 flex items-end justify-between gap-6 relative z-20 break-inside-avoid">
+            <div className="pt-2 border-t border-slate-300 mt-2 flex items-end justify-between gap-6 relative z-20 break-inside-avoid">
               {/* 1. Company Logo (if turned on) */}
               <div className="flex flex-col items-center justify-center">
                 {bottomLogo ? (

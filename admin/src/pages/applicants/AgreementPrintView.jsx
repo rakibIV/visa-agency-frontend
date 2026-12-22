@@ -234,7 +234,12 @@ export default function AgreementPrintView({
     applicant?.application_number ||
     (applicant?.id ? `APP-${String(applicant.id).slice(0, 8)}` : '—');
 
+  const secondInstallmentPayments = (applicant?.payments || []).filter(
+    (p) => p.installment_type === 'SECOND'
+  );
+
   const displayReceiptNo =
+    secondInstallmentPayments[0]?.receipt_number ||
     applicant?.payments?.[0]?.receipt_number ||
     (applicant?.id ? `RCPT-${String(applicant.id).slice(0, 8)}` : '—');
 
@@ -281,12 +286,12 @@ export default function AgreementPrintView({
     return interpolateTemplateVariables(text, applicantVariablesMap);
   };
 
-  const ClauseBlock = ({ clause, isTerms = false }) => {
+  const ClauseBlock = ({ clause, isTerms = false, compact = false }) => {
     const isContinuation = Boolean(clause.is_continuation);
     const hasContinuation = Boolean(clause.has_continuation);
 
     return (
-      <div className="mb-2 flex gap-2.5 break-inside-avoid">
+      <div className={`${compact ? 'mb-1.5' : 'mb-2'} flex gap-2.5 break-inside-avoid`}>
         <div className="w-5 shrink-0 flex justify-center pt-0.5">
           <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[9.5px] font-bold border ${
             isContinuation 
@@ -308,41 +313,46 @@ export default function AgreementPrintView({
                 )}
               </h4>
               <h4 className="font-bold text-slate-700 text-[10.5px] leading-tight">
-                {parseClauseText(clause.title_ar)}{showBengali ? ` | ${parseClauseText(clause.title_bn)}` : ''}
+                {parseClauseText(clause.title_ar)}
+                {showBengali && clause.title_bn ? ` | ${parseClauseText(clause.title_bn)}` : ''}
               </h4>
             </div>
           )}
-          <div className="grid grid-cols-1 gap-1">
+          <div className={`grid grid-cols-1 ${compact ? 'gap-0.5' : 'gap-1'}`}>
             {clause.body_en && (
               <p
-                className="text-slate-700 text-[11.5px] leading-[1.48] font-serif text-justify whitespace-pre-line break-words"
+                className={`text-slate-700 text-[11.5px] ${compact ? 'leading-[1.38]' : 'leading-[1.48]'} font-serif text-justify whitespace-pre-line break-words`}
                 style={{ textJustify: 'inter-word' }}
               >
                 {parseClauseText(clause.body_en)}
-                {hasContinuation && (
-                  <span className="text-slate-400 font-sans text-[9.5px] italic ml-1">... [Continues on next page]</span>
-                )}
               </p>
             )}
-            <div className={showBengali ? 'grid grid-cols-2 gap-4 pt-0.5' : 'pt-0.5'}>
-              {showBengali && clause.body_bn && (
-                <p
-                  className="text-slate-600 text-[10.5px] leading-[1.52] font-sans text-justify whitespace-pre-line break-words"
-                  style={{ textJustify: 'inter-word' }}
-                >
-                  {parseClauseText(clause.body_bn)}
-                </p>
-              )}
-              {clause.body_ar && (
-                <p
-                  className={`text-slate-800 text-[10.5px] leading-[1.52] font-sans text-justify whitespace-pre-line break-words ${showBengali ? '' : 'w-full'}`}
-                  dir="rtl"
-                  style={{ textJustify: 'inter-word' }}
-                >
-                  {parseClauseText(clause.body_ar)}
-                </p>
-              )}
-            </div>
+            {(() => {
+              const hasBn = Boolean(showBengali && clause.body_bn && clause.body_bn.trim());
+              const hasAr = Boolean(clause.body_ar && clause.body_ar.trim());
+              if (!hasBn && !hasAr) return null;
+              return (
+                <div className={hasBn && hasAr ? 'grid grid-cols-2 gap-4 pt-0.5' : 'pt-0.5'}>
+                  {hasBn && (
+                    <p
+                      className={`text-slate-600 text-[10.5px] ${compact ? 'leading-[1.42]' : 'leading-[1.52]'} font-sans text-justify whitespace-pre-line break-words`}
+                      style={{ textJustify: 'inter-word' }}
+                    >
+                      {parseClauseText(clause.body_bn)}
+                    </p>
+                  )}
+                  {hasAr && (
+                    <p
+                      className={`text-slate-800 text-[10.5px] ${compact ? 'leading-[1.42]' : 'leading-[1.52]'} font-sans text-justify whitespace-pre-line break-words w-full`}
+                      dir="rtl"
+                      style={{ textJustify: 'inter-word' }}
+                    >
+                      {parseClauseText(clause.body_ar)}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       </div>
@@ -464,8 +474,12 @@ export default function AgreementPrintView({
           <PageContainer>
             <div className="flex-1 w-full">
               <DocumentHeader
-                title="Employment & Visa Service Agreement"
-                subtitle="عقد عمل وخدمات تأشيرة | চাকরি ও ভিসা সেবা চুক্তিপত্র"
+                title={template1?.title || template1?.name || "Employment & Visa Service Agreement"}
+                subtitle={
+                  (template1?.body && !template1.body.startsWith('{') ? template1.body : '') ||
+                  template1?.details ||
+                  (showBengali ? "عقد عمل وخدمات تأشيرة | চাকরি ও ভিসা সেবা চুক্তিপত্র" : "عقد عمل وخدمات تأشيرة")
+                }
               />
 
               <div className="space-y-6 mt-8 relative z-20">
@@ -576,19 +590,29 @@ export default function AgreementPrintView({
                 {isFirst ? (
                   <>
                     <DocumentHeader
-                      title="Payment Details & Agreement"
+                      title={template1?.title || template1?.name || "Payment Details & Agreement"}
+                      subtitle={
+                        (template1?.body && !template1.body.startsWith('{') ? template1.body : '') ||
+                        template1?.details ||
+                        ''
+                      }
                       showReceiptDetails={true}
                     />
                     <div className="bg-slate-50 border border-slate-200 rounded px-4 py-2.5 flex justify-between items-center mb-3.5">
                       <div className="text-xs uppercase font-bold text-slate-500 tracking-wider">2nd Installment Amount</div>
-                      <div className="text-lg font-black text-slate-900">{formatTotalPaid(applicant?.payments)}</div>
+                      <div className="text-lg font-black text-slate-900">
+                        {secondInstallmentPayments.length > 0
+                          ? formatTotalPaid(secondInstallmentPayments)
+                          : formatPaymentAmount(applicant?.payments?.[1])}
+                      </div>
                     </div>
                   </>
                 ) : (
                   <div className="flex items-center justify-between border-b border-slate-300 pb-2 mb-3">
                     <div>
                       <h3 className="text-sm font-bold uppercase tracking-widest text-slate-800 font-serif">
-                        Agreement Terms <span className="text-xs font-normal text-slate-500">(Continued)</span>
+                        {template1?.title || template1?.name || "Agreement Terms"}{' '}
+                        <span className="text-xs font-normal text-slate-500">(Continued)</span>
                       </h3>
                     </div>
                     <div className="text-right text-[10px] font-mono text-slate-600 flex items-center gap-3">
@@ -872,9 +896,9 @@ export default function AgreementPrintView({
                           )}
 
                           {/* Clauses List */}
-                          <div className="space-y-2 mt-2">
+                          <div className="mt-1.5">
                             {pageClauses.map((clause) => (
-                              <ClauseBlock key={clause.id || clause.clause_number} clause={clause} />
+                              <ClauseBlock key={clause.id || clause.clause_number} clause={clause} compact={true} />
                             ))}
                             {pageClauses.length === 0 && isFirstPage && (
                               <p className="text-slate-400 text-xs text-center py-10 italic font-medium">
@@ -914,7 +938,7 @@ export default function AgreementPrintView({
                           if (!showLogo && !showSignature) return null;
 
                           return (
-                            <div className="pt-3 border-t border-slate-300 mt-4 flex items-end justify-between gap-6 relative z-20 break-inside-avoid">
+                            <div className="pt-2 border-t border-slate-300 mt-2 flex items-end justify-between gap-6 relative z-20 break-inside-avoid">
                               {/* 1. Company Logo (if turned on) */}
                               <div className="flex flex-col items-center justify-center">
                                 {showLogo ? (

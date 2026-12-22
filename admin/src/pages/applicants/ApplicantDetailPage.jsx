@@ -445,6 +445,24 @@ export default function ApplicantDetailPage() {
     }
   });
 
+  const updateRefundStatusMutation = useMutation({
+    mutationFn: ({ refundId, status, reason = '' }) =>
+      api.post(`/applicants/${id}/refunds/${refundId}/set-status/`, { status, reason }),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries(['applicant', id]);
+      const labels = {
+        draft: 'Draft',
+        approved: 'Approved for Payout',
+        paid: 'Paid (Final)',
+        not_applicable: 'Not Applicable (Closed)',
+      };
+      toast.success(`Refund status updated to ${labels[variables.status] || variables.status}!`);
+    },
+    onError: (err) => {
+      toast.error(err.response?.data?.detail || err.message || 'Failed to update refund status.');
+    },
+  });
+
   const deleteApplicantMutation = useMutation({
     mutationFn: () => api.delete(`/applicants/${id}/`),
     onSuccess: () => {
@@ -549,7 +567,9 @@ export default function ApplicantDetailPage() {
 
   // Keep refund receipt viewer synced with latest applicant.refunds data
   const existingRefunds = applicant.refunds || [];
-  const activeRefund = existingRefunds.find((r) => r.refund_status !== 'cancelled') || null;
+  const activeRefund = existingRefunds.find(
+    (r) => !['cancelled', 'not_applicable'].includes(r.refund_status)
+  ) || null;
   const activeFullscreenRefund = selectedRefundForPrint
     ? (existingRefunds.find(r => r.id === selectedRefundForPrint.id) || selectedRefundForPrint)
     : null;
@@ -1525,13 +1545,123 @@ export default function ApplicantDetailPage() {
             MOBILE_BANKING: 'Mobile Banking',
           };
 
+          const getRefundStatusMeta = (status) => {
+            switch ((status || 'draft').toLowerCase()) {
+              case 'draft':
+              case 'pending':
+              case 'bank_info_missing':
+                return { label: 'Draft', cls: 'bg-slate-100 text-slate-700 border border-slate-300', isDraft: true };
+              case 'approved':
+                return { label: 'Approved', cls: 'bg-blue-100 text-blue-800 border border-blue-200', isApproved: true };
+              case 'paid':
+                return { label: 'Paid', cls: 'bg-emerald-100 text-emerald-800 border border-emerald-200', isPaid: true };
+              case 'not_applicable':
+                return { label: 'Not Applicable', cls: 'bg-slate-200/80 text-slate-600 border border-slate-300', isClosed: true };
+              case 'cancelled':
+                return { label: 'Cancelled', cls: 'bg-rose-100 text-rose-700 border border-rose-200', isClosed: true };
+              default:
+                return { label: status || 'Draft', cls: 'bg-slate-100 text-slate-700 border border-slate-300', isDraft: true };
+            }
+          };
+
+          const buildRefundMenuItems = (refund) => {
+            const st = getRefundStatusMeta(refund.refund_status);
+            return [
+              {
+                key: 'inspect',
+                label: embeddedPreviewRefund?.id === refund.id ? 'Viewing in Canvas' : 'Inspect in Canvas',
+                icon: EyeIcon,
+                onClick: () => setActivePreviewRefundId(refund.id),
+              },
+              st.isDraft
+                ? {
+                    key: 'approve',
+                    label: isRejected ? 'Approve for Payout' : 'Approve (Requires Rejection)',
+                    icon: CheckCircleIcon,
+                    tone: 'success',
+                    disabled: !isRejected || updateRefundStatusMutation.isPending,
+                    onClick: () => {
+                      if (window.confirm('Approve this refund record for payout?')) {
+                        updateRefundStatusMutation.mutate({ refundId: refund.id, status: 'approved' });
+                      }
+                    },
+                  }
+                : null,
+              st.isApproved
+                ? {
+                    key: 'paid',
+                    label: 'Mark as Paid (Final)',
+                    icon: CheckCircleIcon,
+                    tone: 'success',
+                    disabled: updateRefundStatusMutation.isPending,
+                    onClick: () => {
+                      if (window.confirm('Mark this refund as PAID? This is a final terminal state and will notify the applicant.')) {
+                        updateRefundStatusMutation.mutate({ refundId: refund.id, status: 'paid' });
+                      }
+                    },
+                  }
+                : null,
+              (st.isApproved || st.isClosed) && !st.isPaid
+                ? {
+                    key: 'draft',
+                    label: 'Move Back to Draft',
+                    icon: PencilSquareIcon,
+                    disabled: updateRefundStatusMutation.isPending,
+                    onClick: () => {
+                      updateRefundStatusMutation.mutate({ refundId: refund.id, status: 'draft' });
+                    },
+                  }
+                : null,
+              !st.isPaid && !st.isClosed
+                ? {
+                    key: 'not_applicable',
+                    label: 'Mark Not Applicable',
+                    icon: ArrowPathRoundedSquareIcon,
+                    tone: 'warning',
+                    disabled: updateRefundStatusMutation.isPending,
+                    onClick: () => {
+                      const reason = window.prompt(
+                        'Mark this refund as Not Applicable (e.g. applicant succeeded in the main workflow)? Optional note:',
+                        ''
+                      );
+                      if (reason !== null) {
+                        updateRefundStatusMutation.mutate({
+                          refundId: refund.id,
+                          status: 'not_applicable',
+                          reason,
+                        });
+                      }
+                    },
+                  }
+                : null,
+              !st.isPaid
+                ? {
+                    key: 'delete',
+                    label: 'Delete Refund',
+                    icon: TrashIcon,
+                    tone: 'danger',
+                    disabled: deleteRefundMutation.isPending,
+                    onClick: () => {
+                      if (window.confirm('Are you sure you want to delete this refund record? This action cannot be undone.')) {
+                        deleteRefundMutation.mutate(refund.id);
+                      }
+                    },
+                  }
+                : null,
+            ];
+          };
+
+          const activeRefundMeta = activeRefund ? getRefundStatusMeta(activeRefund.refund_status) : null;
+
           return (
             <div className="space-y-5 sm:space-y-6">
-              {/* Notice Banner if applicant is not rejected yet */}
+              {/* Helpful Workflow Notice when applicant is not rejected yet */}
               {!isRejected && (
-                <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-start gap-2.5">
-                  <span className="shrink-0">⚠️</span>
-                  <span>Notice: Refund records can only be generated once the applicant&apos;s status indicates a rejection.</span>
+                <div className="bg-blue-50/70 border border-blue-200 text-blue-900 px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-medium flex items-start gap-2.5">
+                  <span className="shrink-0">ℹ️</span>
+                  <span>
+                    You can enter refund information now as a <strong>Draft</strong> and print the Refund Information Receipt anytime. Once the applicant is marked <strong>Rejected</strong>, you can <strong>Approve</strong> it for payout — or mark it <strong>Not Applicable</strong> if they succeed.
+                  </span>
                 </div>
               )}
 
@@ -1544,25 +1674,27 @@ export default function ApplicantDetailPage() {
                       Refund Management &amp; Receipts
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Automated 2-step refund disbursement supporting Bank Transfer, Cheque, Cash, and Western Union.
+                      Lifecycle: <span className="font-semibold text-slate-700">Draft</span> → <span className="font-semibold text-blue-700">Approved</span> → <span className="font-semibold text-emerald-700">Paid</span> (or <span className="font-semibold text-slate-500">Not Applicable</span>).
                     </p>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => setShowRefundModal(true)}
-                    disabled={activeRefund?.refund_status === 'paid'}
+                    disabled={activeRefundMeta?.isPaid}
                     className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-[#1b3b6f] text-white rounded-xl text-xs sm:text-sm font-bold shadow hover:bg-[#0f2547] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
                     title={
-                      activeRefund?.refund_status === 'paid'
-                        ? 'An active paid refund already exists. Cancel/Void it first to issue a new refund.'
+                      activeRefundMeta?.isPaid
+                        ? 'Refund is already marked as Paid (final terminal state).'
                         : 'Open Automated Refund Receipt Wizard'
                     }
                   >
                     <PlusIcon className="w-4 h-4 shrink-0" />
-                    {activeRefund && activeRefund.refund_status !== 'paid'
-                      ? 'Configure / Update Refund'
-                      : 'Approve & Disburse Refund'}
+                    {activeRefundMeta?.isPaid
+                      ? 'Refund Paid (Final)'
+                      : activeRefund
+                      ? 'Edit Refund Info'
+                      : 'Create Draft Refund'}
                   </button>
                 </div>
 
@@ -1591,13 +1723,9 @@ export default function ApplicantDetailPage() {
                       Active Refund Status
                     </p>
                     <div className="mt-1.5">
-                      {activeRefund ? (
-                        <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
-                          activeRefund.refund_status === 'paid'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}>
-                          {activeRefund.refund_status} ({Number(activeRefund.refund_percentage || 80)}%)
+                      {activeRefund && activeRefundMeta ? (
+                        <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold ${activeRefundMeta.cls}`}>
+                          {activeRefundMeta.label} ({Number(activeRefund.refund_percentage || 80)}%)
                         </span>
                       ) : (
                         <span className="text-xs font-semibold text-slate-500">No Active Refund</span>
@@ -1625,30 +1753,23 @@ export default function ApplicantDetailPage() {
                 {existingRefunds.map((refund) => {
                   const mKey = (refund.refund_method || '').toUpperCase();
                   const mLabel = methodLabels[mKey] || refund.refund_method || '—';
-                  const isCancelled = refund.refund_status === 'cancelled';
-                  const isPaid = refund.refund_status === 'paid';
+                  const st = getRefundStatusMeta(refund.refund_status);
                   return (
                     <div
                       key={refund.id}
-                      className={`bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3 ${isCancelled ? 'opacity-65 bg-slate-50/60' : ''}`}
+                      className={`bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3 ${st.isClosed ? 'opacity-65 bg-slate-50/60' : ''}`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className={`font-mono text-xs font-black ${isCancelled ? 'line-through text-slate-400' : 'text-slate-800'}`}>
+                          <p className={`font-mono text-xs font-black ${st.isClosed ? 'line-through text-slate-400' : 'text-slate-800'}`}>
                             {refund.receipt_number || `REF-${refund.id}`}
                           </p>
                           <p className="text-[11px] text-slate-500 font-mono mt-0.5">
                             {refund.refund_date ? new Date(refund.refund_date).toLocaleDateString('en-GB') : '—'}
                           </p>
                         </div>
-                        <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold capitalize ${
-                          isPaid
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : isCancelled
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}>
-                          {isCancelled ? 'Cancelled / Void' : refund.refund_status}
+                        <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold ${st.cls}`}>
+                          {st.label}
                         </span>
                       </div>
 
@@ -1685,74 +1806,16 @@ export default function ApplicantDetailPage() {
                           }}
                           className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                         >
-                          <PrinterIcon className="w-4 h-4" /> View / Print Receipt
+                          <PrinterIcon className="w-4 h-4" /> Print Receipt
                         </button>
-                        <ActionMenu
-                          label="Refund actions"
-                          items={[
-                            {
-                              key: 'inspect',
-                              label: embeddedPreviewRefund?.id === refund.id ? 'Viewing in Canvas' : 'Inspect in Canvas',
-                              icon: EyeIcon,
-                              onClick: () => setActivePreviewRefundId(refund.id),
-                            },
-                            !isPaid && !isCancelled
-                              ? {
-                                  key: 'paid',
-                                  label: 'Mark as Paid',
-                                  icon: CheckCircleIcon,
-                                  tone: 'success',
-                                  disabled: markRefundPaidMutation.isPending,
-                                  onClick: () => {
-                                    if (window.confirm('Are you sure you want to mark this refund as Paid? This will send an email to the applicant.')) {
-                                      markRefundPaidMutation.mutate(refund.id);
-                                    }
-                                  },
-                                }
-                              : null,
-                            !isCancelled
-                              ? {
-                                  key: 'cancel',
-                                  label: 'Cancel / Void',
-                                  icon: ArrowPathRoundedSquareIcon,
-                                  tone: 'warning',
-                                  disabled: cancelRefundMutation.isPending,
-                                  onClick: () => {
-                                    const reason = window.prompt(
-                                      isPaid
-                                        ? 'Cancel / Void this PAID refund receipt to preserve audit history and allow issuing a replacement? Optional reason:'
-                                        : 'Cancel / Void this refund record? Optional reason:',
-                                      ''
-                                    );
-                                    if (reason !== null) {
-                                      cancelRefundMutation.mutate({ refundId: refund.id, reason });
-                                    }
-                                  },
-                                }
-                              : null,
-                            !isPaid
-                              ? {
-                                  key: 'delete',
-                                  label: 'Delete Refund',
-                                  icon: TrashIcon,
-                                  tone: 'danger',
-                                  disabled: deleteRefundMutation.isPending,
-                                  onClick: () => {
-                                    if (window.confirm('Are you sure you want to delete this refund record? This action cannot be undone.')) {
-                                      deleteRefundMutation.mutate(refund.id);
-                                    }
-                                  },
-                                }
-                              : null,
-                          ]}
-                        />
+                        <ActionMenu label="Refund actions" items={buildRefundMenuItems(refund)} />
                       </div>
                     </div>
                   );
                 })}
                 {existingRefunds.length === 0 && (
                   <div className="bg-white rounded-2xl p-8 text-center text-slate-400 text-xs border border-slate-100">
-                    No refund receipts generated yet. Tap &ldquo;Approve &amp; Disburse Refund&rdquo; to launch the 2-step refund wizard.
+                    No refund records yet. Tap &ldquo;Create Draft Refund&rdquo; to enter refund info and print a receipt anytime.
                   </div>
                 )}
               </div>
@@ -1771,11 +1834,10 @@ export default function ApplicantDetailPage() {
                     {existingRefunds.map((refund) => {
                       const mKey = (refund.refund_method || '').toUpperCase();
                       const mLabel = methodLabels[mKey] || refund.refund_method || '—';
-                      const isCancelled = refund.refund_status === 'cancelled';
-                      const isPaid = refund.refund_status === 'paid';
+                      const st = getRefundStatusMeta(refund.refund_status);
                       return (
-                        <tr key={refund.id} className={`hover:bg-slate-50/50 ${isCancelled ? 'opacity-60 bg-slate-50/40' : ''}`}>
-                          <td className={`px-5 py-4 font-mono text-xs font-bold ${isCancelled ? 'line-through text-slate-400' : 'text-slate-700'}`}>
+                        <tr key={refund.id} className={`hover:bg-slate-50/50 ${st.isClosed ? 'opacity-60 bg-slate-50/40' : ''}`}>
+                          <td className={`px-5 py-4 font-mono text-xs font-bold ${st.isClosed ? 'line-through text-slate-400' : 'text-slate-700'}`}>
                             {refund.receipt_number || `REF-${refund.id}`}
                           </td>
                           <td className="px-5 py-4 font-mono text-xs text-slate-600">
@@ -1797,14 +1859,8 @@ export default function ApplicantDetailPage() {
                             €{Number(refund.euro_amount || refund.refund_amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                           <td className="px-5 py-4">
-                            <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
-                              isPaid
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : isCancelled
-                                ? 'bg-rose-100 text-rose-700'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}>
-                              {isCancelled ? 'Cancelled / Void' : refund.refund_status}
+                            <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold ${st.cls}`}>
+                              {st.label}
                             </span>
                           </td>
                           <td className="px-5 py-4">
@@ -1819,67 +1875,9 @@ export default function ApplicantDetailPage() {
                                 className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                                 title="Open Full Refund Receipt Viewer / Print PDF"
                               >
-                                <PrinterIcon className="w-4 h-4" /> Receipt
+                                <PrinterIcon className="w-4 h-4" /> Print
                               </button>
-                              <ActionMenu
-                                label="Refund actions"
-                                items={[
-                                  {
-                                    key: 'inspect',
-                                    label: embeddedPreviewRefund?.id === refund.id ? 'Viewing in Canvas' : 'Inspect in Canvas',
-                                    icon: EyeIcon,
-                                    onClick: () => setActivePreviewRefundId(refund.id),
-                                  },
-                                  !isPaid && !isCancelled
-                                    ? {
-                                        key: 'paid',
-                                        label: 'Mark as Paid',
-                                        icon: CheckCircleIcon,
-                                        tone: 'success',
-                                        disabled: markRefundPaidMutation.isPending,
-                                        onClick: () => {
-                                          if (window.confirm('Are you sure you want to mark this refund as Paid? This will send an email to the applicant.')) {
-                                            markRefundPaidMutation.mutate(refund.id);
-                                          }
-                                        },
-                                      }
-                                    : null,
-                                  !isCancelled
-                                    ? {
-                                        key: 'cancel',
-                                        label: 'Cancel / Void',
-                                        icon: ArrowPathRoundedSquareIcon,
-                                        tone: 'warning',
-                                        disabled: cancelRefundMutation.isPending,
-                                        onClick: () => {
-                                          const reason = window.prompt(
-                                            isPaid
-                                              ? 'Cancel / Void this PAID refund receipt to preserve audit history and allow issuing a replacement? Optional reason:'
-                                              : 'Cancel / Void this refund record? Optional reason:',
-                                            ''
-                                          );
-                                          if (reason !== null) {
-                                            cancelRefundMutation.mutate({ refundId: refund.id, reason });
-                                          }
-                                        },
-                                      }
-                                    : null,
-                                  !isPaid
-                                    ? {
-                                        key: 'delete',
-                                        label: 'Delete Refund',
-                                        icon: TrashIcon,
-                                        tone: 'danger',
-                                        disabled: deleteRefundMutation.isPending,
-                                        onClick: () => {
-                                          if (window.confirm('Are you sure you want to delete this refund record? This action cannot be undone.')) {
-                                            deleteRefundMutation.mutate(refund.id);
-                                          }
-                                        },
-                                      }
-                                    : null,
-                                ]}
-                              />
+                              <ActionMenu label="Refund actions" items={buildRefundMenuItems(refund)} />
                             </div>
                           </td>
                         </tr>
@@ -1888,7 +1886,7 @@ export default function ApplicantDetailPage() {
                     {existingRefunds.length === 0 && (
                       <tr>
                         <td colSpan={8} className="py-12 text-center text-slate-400">
-                          No refund receipts generated yet. Click &ldquo;Approve &amp; Disburse Refund&rdquo; to launch the 2-step refund wizard.
+                          No refund records yet. Click &ldquo;Create Draft Refund&rdquo; to enter refund info and print a receipt anytime.
                         </td>
                       </tr>
                     )}
@@ -2098,9 +2096,12 @@ export default function ApplicantDetailPage() {
                     },
                     {
                       id: 'main',
-                      title: '1. Employment & Visa Service Agreement',
-                      shortTitle: '1. Main Agreement',
-                      desc: 'Primary contract comprising Applicant Info, Payment Details & Receipt, and Clauses 1–15.',
+                      title: `1. ${tmpl1?.title || tmpl1?.name || 'Employment & Visa Service Agreement'}`,
+                      shortTitle: `1. ${tmpl1?.title || tmpl1?.name || 'Main Agreement'}`,
+                      desc:
+                        (tmpl1?.body && !tmpl1.body.startsWith('{') ? tmpl1.body : '') ||
+                        tmpl1?.details ||
+                        'Primary contract comprising Applicant Info, Payment Details & Receipt, and all service clauses.',
                       type: 'main',
                       badge: 'Multi-Page Agreement',
                       badgeColor: 'bg-blue-100 text-blue-700 border-blue-200',
@@ -2109,9 +2110,12 @@ export default function ApplicantDetailPage() {
                     },
                     {
                       id: 'general',
-                      title: '2. General Terms & Conditions',
-                      shortTitle: '2. General T&C',
-                      desc: 'Standard agency operational policies, candidate obligations, and service terms.',
+                      title: `2. ${tmpl2?.title || tmpl2?.name || 'General Terms & Conditions'}`,
+                      shortTitle: `2. ${tmpl2?.title || tmpl2?.name || 'General T&C'}`,
+                      desc:
+                        (tmpl2?.body && !tmpl2.body.startsWith('{') ? tmpl2.body : '') ||
+                        tmpl2?.details ||
+                        'Standard agency operational policies, candidate obligations, and service terms.',
                       type: 'general',
                       badge: 'Multi-Page Agreement',
                       badgeColor: 'bg-emerald-100 text-emerald-700 border-emerald-200',

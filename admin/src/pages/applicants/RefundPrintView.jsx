@@ -240,8 +240,8 @@ export default function RefundPrintView({ applicant, refund, companyInfo, curren
             className="absolute top-0 right-0 m-0 p-0 w-64 opacity-85 pointer-events-none z-[1]"
           />
 
-          {/* Subtle Centered Watermark Behind All Content */}
-          <div className="absolute top-[48%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] flex items-center justify-center opacity-[0.055] pointer-events-none z-[1]">
+          {/* Centered Watermark — matching Agreement tab visibility */}
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] flex items-center justify-center opacity-15 mix-blend-multiply pointer-events-none z-30">
             <img
               src={watermarkLogoUrl}
               alt="Company Watermark"
